@@ -1,0 +1,25 @@
+% Autologin as a phonebook entry would use it: credentials come from the entry.
+WaitFor "Name    : ",20
+If IOResult<>0
+  Goto Failed
+Endif
+Send GetUserName+"^M"
+WaitFor "Password: ",20
+If IOResult<>0
+  Goto Failed
+Endif
+Send GetUserPassword+"^M"
+WaitFor "Welcome",20
+If IOResult=0
+  Send "LOGGED-IN^M"
+  Download 1
+  Set Result = IOResult
+  OpenText 1,"AUTO.LOG",1
+  WriteLnText 1,"download result ",Result," user ",GetUserName
+  CloseText 1
+Endif
+Wait 100
+Terminate
+:Failed
+Send "SCRIPT-TIMEOUT^M"
+Wait 100

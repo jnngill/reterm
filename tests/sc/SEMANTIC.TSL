@@ -1,0 +1,273 @@
+% Language semantics, checked against the results the manual states.
+% Writes SEM.LOG; the last line is PASS n or FAIL n of m.
+
+Comment "Semantic test"
+Comment "Second comment"
+
+Set Checks = 0
+Set Fails = 0
+OpenText 1,"SEM.LOG",1
+
+Function Same(Got,Want,What)
+  Set Checks = Checks + 1
+  If Got <> Want
+    Set Fails = Fails + 1
+    WriteLnText 1,"FAILED ",What,": got [",Got,"] want [",Want,"]"
+  Endif
+EndFunc 0
+
+% ---- arithmetic and priority (manual, Expressions and operators)
+Same(20 - 2 * 5, 10, "priority")
+Same((20 - 2) * 5, 90, "parens")
+Same(28800 / 2400 * 12, 144, "left assoc")
+Same(80186 + (301 - 1), 80486, "add")
+Same(17 \ 5, 2, "mod")
+Same(2 ^ 10, 1024, "power")
+Same(495 * 0.15, 74.25, "decimals")
+Same(-3 + 5, 2, "unary minus")
+Same(!0, 1, "not 0")
+Same(!7, 0, "not 7")
+Same(1 < 2, 1, "less")
+Same(2 <= 1, 0, "le")
+Same(3 <> 3, 0, "ne")
+Same((1=1) & (2=2), 1, "and")
+Same((1=2) | (2=2), 1, "or")
+Same(2 + 3 = 5, 1, "relational lowest")
+Same(4294967295 + 0, 4294967295, "32 bit range")
+
+% ---- strings
+Set Part1 = "Dial tone, "
+Set Part2 = "then a busy signal"
+Same(Part1 + Part2, "Dial tone, then a busy signal", "concat")
+Same("A" = "A", 1, "string equal")
+Same("A" = "a", 0, "case sensitive")
+Same(BlankAfter("Test",7), "Test   ", "blankafter")
+Same(BlankBefore("Test",7), "   Test", "blankbefore")
+Same(Copy("Test",1,2), "Te", "copy")
+Same(Delete("Hello",4,2), "Hel", "delete")
+Same(GrabWord("Hello World",2), "World", "grabword")
+Same(Integer(1.50), 1, "integer")
+Same(Length("test"), 4, "length")
+Same(Numchars("-",5), "-----", "numchars")
+Same(Ord("A"), 65, "ord")
+Same(Chr(65), "A", "chr")
+Same(Pos("World","Hello World"), 7, "pos")
+Same(Pos("xyz","Hello"), 0, "pos missing")
+Same(Round(1.49), 1, "round down")
+Same(Round(1.50), 2, "round up")
+Same(StLocase("HELLO"), "hello", "lowercase")
+Same(StUpcase("hello"), "HELLO", "uppercase")
+Same(Length(Chr(0)+Chr(255)), 2, "binary string")
+Same(Ord(Copy(Chr(0)+Chr(200),2,1)), 200, "byte 200")
+
+% ---- conversions
+Same(ByteToHex(255), "FF", "bytetohex")
+Same(WordToHex(65000), "FDE8", "wordtohex")
+Same(LongToHex(255), "000000FF", "longtohex")
+Same(HexToInteger("FFFF"), 65535, "hextointeger")
+Same(Binary(255,8), "11111111", "binary")
+Same(BinToInt("11111111"), 255, "bintoint")
+
+% ---- control flow
+Set N = 0
+For Counter,1,10,1
+  Set N = N + Counter
+Next
+Same(N, 55, "for up")
+Set N = 0
+For Counter,10,1,-1
+  Set N = N + 1
+Next
+Same(N, 10, "for down")
+Same(Counter, 0, "for leaves var past end")
+Set N = 0
+Set Lap = 10
+While Lap <= 20
+  Set N = N + 1
+  Set Lap = Lap + 1
+EndWhile
+Same(N, 11, "while")
+Set N = 0
+Set Lap = 20
+Repeat
+  Set N = N + 1
+  Set Lap = Lap - 1
+Until Lap < 10
+Same(N, 11, "repeat")
+Set N = 0
+If N = 1
+  Set N = 5
+Else
+  If N = 0
+    Set N = 6
+  Else
+    Set N = 7
+  Endif
+Endif
+Same(N, 6, "nested if")
+
+Goto Over
+Set N = 99
+:Over
+Same(N, 6, "goto")
+Goto Main1
+:Sub1
+Set N = N + 1
+Return
+Set N = 99
+:Main1
+Gosub Sub1
+Gosub Sub1
+Same(N, 8, "gosub")
+
+% ---- functions
+Function DoubleIt(Count)
+  Set Total = Count * 2
+EndFunc Total
+Same(DoubleIt(5), 10, "function result")
+Same("x"+DoubleIt(2)+"y", "x4y", "function in expression")
+Function Twice(V)
+EndFunc DoubleIt(V)
+Same(Twice(4), 8, "function calling function")
+Function NoParams()
+EndFunc 3
+Same(NoParams(0), 3, "surplus argument dropped")
+Function SelfName(V)
+  Set SelfName = V + 1
+EndFunc SelfName
+Same(SelfName(1), 2, "assign to own name")
+Function Fact(V)
+  If V <= 1
+    Set R = 1
+  Else
+    StackPush V
+    Set R = Fact(V - 1)
+    StackPop V
+    Set R = R * V
+  Endif
+EndFunc R
+Same(Fact(6), 720, "recursion")
+
+% ---- system variables, shadowing
+Set Key = 77
+Same(Key, 77, "settable system variable")
+Set Close = 5
+Same(Close + 1, 6, "own variable named like a command")
+
+% ---- arrays
+InitArray 1,10,100
+PutArray 1,1,"HELLO "+"WORLD"
+PutArray 1,10,1234
+Same(GetArray(1,1), "HELLO WORLD", "array text")
+Same(GetArray(1,10), "1234", "array number")
+FreeArray 1
+
+% ---- stack and queue
+Set A = "first"
+StackPush A
+Set A = 2
+StackPush A
+StackLook B
+Same(B, 2, "stacklook")
+StackPop B
+Same(B, 2, "stackpop")
+StackPop B
+Same(B, "first", "stack order")
+Set A = 1
+QueuePush A
+Set A = 2
+QueuePush A
+QueuePop B
+Same(B, 1, "queue order")
+QueuePop B
+Same(B, 2, "queue second")
+
+% ---- files
+OpenText 2,"T1.TXT",1
+WriteLnText 2,"line one"
+WriteText 2,"line "
+WriteLnText 2,"two"
+CloseText 2
+OpenText 2,"T1.TXT",0
+Same(EndOfTextFile(2), 0, "not at eof")
+Same(ReadText(2), "line one", "readtext 1")
+Same(ReadText(2), "line two", "readtext 2")
+Same(EndOfTextFile(2), 1, "at eof")
+CloseText 2
+Open 1,"T2.BIN",1,1
+Write 1,Chr(0)+"AB"+Chr(255)
+Close 1
+Open 1,"T2.BIN",0,0
+Same(FileSize(1), 4, "filesize")
+Seek 1,1
+Same(Read(1,2), "AB", "seek and read")
+Same(FilePos(1), 3, "filepos")
+Same(Eof(1), 0, "eof no")
+Set Last = Read(1,1)
+Same(Ord(Last), 255, "byte 255")
+Same(Eof(1), 1, "eof yes")
+Close 1
+Rename "T2.BIN","T3.BIN"
+Same(IOResult, 0, "rename")
+Same(FindFirst("T3.*",32), "T3.BIN", "findfirst")
+Same(FindNextSize, 4, "findnextsize")
+DeleteFile "T3.BIN"
+Same(IOResult, 0, "deletefile")
+DeleteFile "T1.TXT"
+OpenText 3,"NOSUCH.TXT",0
+Same(IOResult <> 0, 1, "ioresult on missing file")
+
+% ---- CRC, by the standard check value of "123456789"
+Set Crc = 0
+Set Crc32 = 4294967295
+Set Data = "123456789"
+For I,1,Length(Data),1
+  Set Crc = GetCrc(Ord(Copy(Data,I,1)),Crc)
+  Set Crc32 = GetCrcLong(Ord(Copy(Data,I,1)),Crc32)
+Next
+Same(WordToHex(Crc), "31C3", "crc16 xmodem")
+Same(LongToHex(4294967295 - Crc32), "CBF43926", "crc32")
+
+% ---- screen
+ClearScreen
+SetAttr 14
+WriteStr 3,2,"Hi"
+Same(GetCharXY(3,2), 72, "writestr and getcharxy")
+Same(GetAttrXY(3,2), 14, "attr")
+WriteAStr 1,25,31,"row 25"
+Same(GetCharXY(1,25), 114, "row 25")
+WriteColorStr 1,3,"^014A^007B"
+Same(GetAttrXY(1,3), 14, "color string 1")
+Same(GetAttrXY(2,3), 7, "color string 2")
+WriteStr 0,0,"clipped"
+GotoXY 5,6
+Same(WhereX, 5, "wherex")
+Same(WhereY, 6, "wherey")
+Same(ScrCol, 80, "scrcol")
+Same(ScrLen, 25, "scrlen")
+SetAttr 7
+Window 10,5,40,12,1,1,30,23,27," T "
+WriteStr 1,1,"in"
+Same(GetCharXY(1,1), 105, "window offset")
+GotoXY 3,2
+Same(WhereX, 3, "gotoxy in window")
+Print "pq"
+Same(GetCharXY(3,2), 112, "print in window")
+Same(WhereX, 5, "print moves window cursor")
+GotoXY 28,1
+Print "wrap"
+Same(GetCharXY(1,2), 97, "print wraps in window")
+Set InWindow = 0
+Same(GetCharXY(11,6), 105, "window off")
+Set InWindow = 1
+RemoveWindow
+Same(GetCharXY(11,6), 32, "window restored")
+Same(CommentNum(0), 2, "commentnum")
+Same(CommentStr(2), "Second comment", "commentstr")
+
+If Fails = 0
+  WriteLnText 1,"PASS ",Checks
+Else
+  WriteLnText 1,"FAIL ",Fails," of ",Checks
+Endif
+CloseText 1
