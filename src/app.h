@@ -68,10 +68,28 @@ extern int scr_lines;           /* 25, 30, 43 or 50; windows use the first 25 */
 
 #define MAX_ENTRIES 100
 
+/* COM ports: Windows has many, and numbers them as it likes. COM_SLOT is the port behind
+ * line i of a menu that has room for four. */
+#ifdef RETERM_WIN
+#define COM_MAX 255
+#define PORT_SIZE 4
+#define BAUD_MAX 4000000L
+#define COM_SLOT(i) uart_slot(i)
+#define COM_NEXT(p) uart_next(p)
+int uart_slot(int i);
+int uart_next(int port);
+#else
+#define COM_MAX 4
+#define PORT_SIZE 2
+#define BAUD_MAX 115200L
+#define COM_SLOT(i) ((i) + 1)
+#define COM_NEXT(p) ((p) % 4 + 1)
+#endif
+
 typedef struct {
     char name[31];
     char number[NUMBER_SIZE];
-    char port[2];
+    char port[PORT_SIZE];
     char baud[7];
     char line[4];       /* e.g. 8N1 */
     char emu[8];

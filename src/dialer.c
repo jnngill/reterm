@@ -13,6 +13,9 @@
 #include "config.h"
 #include "app.h"
 #include "more.h"
+#ifdef RETERM_WIN
+#include "win.h"
+#endif
 
 enum { DIAL_FAILED, DIAL_CONNECTED, DIAL_STOPPED, DIAL_NEXT, DIAL_UNTAG };
 
@@ -138,6 +141,10 @@ void dialer_draw(void)
 void phone_number(char *out, const char *in)
 {
     int n = (int)strlen(cf.country);
+#ifdef RETERM_WIN
+    if (strnicmp(in, "modem:", 6) == 0)     /* a modem that takes addresses */
+        in += 6;
+#endif
     if (n > 0 && strncmp(in, cf.country, n) == 0 && in[n] == '-')
         in += n + 1;
     out[0] = 0;
@@ -238,6 +245,49 @@ static void dial_connected(entry_t *e)
         big_connect();
 }
 
+#ifdef RETERM_WIN
+/* An address instead of a phone number: no modem comes into it. */
+static int dial_net(entry_t *e)
+{
+    int got = 0, rc = DIAL_FAILED, s;
+
+    connected_to[0] = 0;
+    dl.waiting = 0;
+    dl.began = dial_began = TICKS;
+    dl.until = cf.dial_time * 18UL;
+    connect_bps = 0;
+    if (!net_begin(e->number, e->user, e->pass, tt.emu)) {
+        note("That address is not complete");
+        strcpy(dl.last, "That address is not complete");
+        return DIAL_STOPPED;
+    }
+    for (;;) {
+        s = net_step();
+        present();
+        if (s > 0) {
+            dial_connected(e);
+            return DIAL_CONNECTED;
+        }
+        if (s < 0) {
+            copy_field(dl.last, net_problem(), sizeof dl.last);
+            note(dl.last);
+            uart_close();
+            return s == -2 ? DIAL_STOPPED : DIAL_FAILED;
+        }
+        if (net_asked)          /* the time somebody takes to answer does not count */
+            dl.began = TICKS;
+        rc = dialer_key(&got);
+        if (got || SINCE(dl.began) >= dl.until)
+            break;
+        win_idle(20);
+    }
+    uart_close();
+    strcpy(dl.last, got ? "Dial aborted" : "No answer");
+    note(dl.last);
+    return got ? rc : DIAL_FAILED;
+}
+#endif
+
 static int dial_once(entry_t *e)
 {
     int i, got, rc = DIAL_FAILED;
@@ -249,6 +299,10 @@ static int dial_once(entry_t *e)
     for (i = 0; i < EMU_COUNT; i++)
         if (stricmp(e->emu, term_emu_names[i]) == 0)
             tt.emu = i;
+#ifdef RETERM_WIN
+    if (net_address(e->number))
+        return dial_net(e);
+#endif
     if (!open_port())
         return DIAL_STOPPED;
 

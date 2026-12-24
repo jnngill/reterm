@@ -56,7 +56,7 @@ static void make_tables(void)
         c = i << 8;
         for (j = 0; j < 8; j++)
             c = (c & 0x8000U) ? (c << 1) ^ 0x1021 : c << 1;
-        crc16_tab[i] = c;
+        crc16_tab[i] = c & 0xFFFFU;
         l = i;
         for (j = 0; j < 8; j++)
             l = (l & 1) ? (l >> 1) ^ 0xEDB88320UL : l >> 1;
@@ -65,7 +65,7 @@ static void make_tables(void)
     tabs_ready = 1;
 }
 
-#define CRC16(crc, b) (((crc) << 8) ^ crc16_tab[(((crc) >> 8) ^ (b)) & 0xFF])
+#define CRC16(crc, b) ((((crc) << 8) ^ crc16_tab[(((crc) >> 8) ^ (b)) & 0xFF]) & 0xFFFFU)
 #define CRC32(crc, b) (crc32_tab[((unsigned)(crc) ^ (b)) & 0xFF] ^ ((crc) >> 8))
 
 static int check_abort(void)

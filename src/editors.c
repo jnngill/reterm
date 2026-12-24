@@ -679,7 +679,7 @@ int find_modem(void)
     unsigned long t;
     uart_close();
     uart_driver = DRV_UART;
-    for (p = 1; p <= 4 && !found; p++) {
+    for (p = 1; p <= COM_MAX && !found; p++) {
         if (!uart_probe(p))
             continue;
         for (r = 0; r < 3 && !found; r++) {

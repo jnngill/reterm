@@ -36,6 +36,29 @@ in `C:\terminate\reference` as a local reference and are not part of RETERM.
 | `tests/extra_suite.py` | 26 cases: extras on the original data files, the Alt-P, Alt-U and Alt-G screens, and saved settings | `python -I tests/extra_suite.py` |
 | `tests/fm_suite.py` | 37 file manager cases, checked on real files and a full floppy image | `python -I tests/fm_suite.py` |
 
+### The Windows program
+
+    bash win/build.sh           (Zig 0.15 in PATH, or ZIG=path; output in win\build\)
+    bash win/build.sh check     the same, but it stops at undefined behaviour
+
+| Test | Proves | How |
+| --- | --- | --- |
+| `tests/net_suite.py` | Telnet, SSH and TCP calls, keys and host keys, Zmodem both ways, the keyboard | `python tests/net_suite.py`, with `tests/sshd` built to `build/sshd.exe` (`go build`) |
+| `tests/winbox.py` | The DOS suites on the Windows program | `python tests/winbox.py tests/SUITE.py`, or `WIN=1 bash tests/runall.sh DIR` |
+| `tests/winshot.py` | A picture of the window, dot by dot | `winshot.py DIR OUT.png 1000x660 KEYS` |
+
+`RETERM_HEADLESS` in the environment keeps the window hidden, takes keys and gives pictures
+by messages, and keeps the program away from the serial ports of the computer and from the
+SSH agent. `winbox.py` stands in for DOSBox-X: it gives each program a private drive R: for
+the test's C:, which only that program can see.
+
+Never let a test program write to C: or another real drive: `winbox.py` stops when its
+letters R: and Q: are taken. These cases are for DOS only and fail there: in
+`config_suite`, default device and external macros (UART addresses); in `extra_suite`,
+system table and bad saved settings (COM9 is a good port); in `feature_suite`, swapping to
+disk, both FOSSIL cases, IRQ, both long addresses (Windows calls those itself), memory, big
+shell and external protocol (it sees R:); in `fm_suite`, the three with a floppy.
+
 ## Program map
 
 | Original | Size | Purpose | Stage |
@@ -55,6 +78,25 @@ in `C:\terminate\reference` as a local reference and are not part of RETERM.
 
 Left out: REGISTER.EXE, key files, prize-draw branding (shareware machinery);
 CAPI/ISDN, Digiboard (need hardware to verify); OS2.EXE, WINDOWS.EXE (not DOS).
+
+## The Windows program
+
+`win/` holds what differs; everything else is `src/`, compiled for a flat 64-bit machine.
+
+- `compat/`: the headers of Watcom's DOS library. `dosish.h` is included before every file
+  of `src/` and defines `RETERM_WIN`. `char` is unsigned there as in Watcom, and `int` has
+  32 bits, so code that counts on 16 must say so.
+- `machine.c`: the machine. Text memory at B800, which the window draws; INT 16h keys; the
+  clock at 40:6C; the parts of INT 10h, 21h and 33h that are called. RETERM runs on one
+  thread, the window on another. The font is Consolas; lines and blocks are drawn.
+- `files.c`: file calls. Names over 8.3 appear under their short name or, where the drive
+  has none, under one made from a checksum, and all calls understand both.
+- `line.c`: takes the place of `uart.c`. A line is a COM port, telnet, SSH or plain TCP, with
+  threads of its own between it and two ring buffers. Telnet answers to negotiation but does
+  not begin it, so a plain service works at the same address.
+- `ssh.c`: the SSH call on libssh2 (`libssh2/`, see the README there). `netdial.c`: what a
+  phone number means, and the questions on the screen.
+- `RETERM_COM1=host:port` in the environment makes COM1 a serial port on the network.
 
 ## Memory plan
 
@@ -162,6 +204,10 @@ table; without an early zero in each block of 99 entries DOS's own data is overw
 
 ## Known gaps so far
 
+- Windows: no Ed25519 or passphrase key files (the agent can sign with them, which has not
+  been tried), no SSH certificates, port forwarding or SFTP, no proxy. Host mode does not
+  take telnet or SSH calls. Serial ports were compiled and read through, but nothing was sent
+  through a real one. The drawing was looked at on one computer.
 - Still grey, because RETERM has nothing behind them: network lock, second host device,
   callback wait, mail device control, handshake choice (EMSI only), fax class and error
   correction (Class 2 only), 100 and 132 column screens with Find textmodes, and phonebook

@@ -16,6 +16,9 @@
 #include "extra.h"
 #include "config.h"
 #include "more.h"
+#ifdef RETERM_WIN
+#include "win.h"
+#endif
 
 int ui_opening, go_phone;
 long connect_bps;
@@ -32,7 +35,7 @@ static unsigned stream;
 
 static int next_key(void)
 {
-    stream = stream * 25173U + 13849U;
+    stream = (stream * 25173U + 13849U) & 0xFFFFU;
     return stream >> 8;
 }
 
@@ -228,6 +231,9 @@ unsigned mouse_key(void)
 
 void slice(void)
 {
+#ifdef RETERM_WIN
+    win_idle(uart_waiting() ? 1 : 10);
+#else
     union REGS r;
     switch (cf.timeslice) {
     case 1:
@@ -238,6 +244,7 @@ void slice(void)
     case 3: r.x.ax = 0x1000; int86(0x15, &r, &r); break;
     case 4: r.x.ax = 0x1680; int86(0x2F, &r, &r); break;
     }
+#endif
 }
 
 static unsigned long file_stamp(const char *path)
@@ -346,6 +353,9 @@ int lock_ok(int which)
 
 static int swapped_run(const char *program, const char *tail)
 {
+#ifdef RETERM_WIN
+    return -1;                  /* nothing has to make room here */
+#else
     swap_block far *b = swap_data();
     char t[130];
     int rc = -1, m, n = (int)strlen(tail);
@@ -368,6 +378,7 @@ static int swapped_run(const char *program, const char *tail)
     }
     uart_suspend(0);
     return rc;
+#endif
 }
 
 /* Finds a program the way DOS would, for a start without COMMAND.COM. */
@@ -413,6 +424,11 @@ int dos_run(const char *cmd, int flags)
         }
     }
     ui_outside(1);
+#ifdef RETERM_WIN
+    win_run_waits = (flags & RUN_WAIT) != 0;
+    if (flags & RUN_LINE)       /* there one program at a time has the port */
+        uart_suspend(1);
+#endif
     if (cmd == NULL && cf.shell_info)
         puts("RETERM is waiting. Type EXIT to go back to it.");
     if (cf.swap_method != 0 && (cf.swap_shell || (flags & RUN_SWAP))) {
@@ -434,7 +450,11 @@ int dos_run(const char *cmd, int flags)
         if (cf.release_buf && cmd == NULL)
             term_scrollback(&tt, 0);
         _heapmin();             /* DOS can only use what the C library gives back */
+        #ifdef RETERM_WIN
+        rc = system(cmd);
+#else
         rc = cmd != NULL ? system(cmd) : spawnl(P_WAIT, shell, shell, NULL);
+#endif
         if (rc == -1 && cf.swap_method != 0 && !(cf.swap_shell || (flags & RUN_SWAP))) {
             strcpy(path, shell);        /* no room: move out of the way after all */
             tail[0] = 0;
@@ -447,10 +467,16 @@ int dos_run(const char *cmd, int flags)
         if (tt.sb_cap == 0)
             term_scrollback(&tt, cf.sb_kb);
     }
+#ifdef RETERM_WIN
+    if (flags & RUN_LINE)
+        uart_suspend(0);
+#endif
+#ifndef RETERM_WIN              /* there win_system keeps its window open */
     if (flags & RUN_WAIT) {
         puts("Press any key");
         _bios_keybrd(_KEYBRD_READ);
     }
+#endif
     ui_outside(0);
     if (lines && lines != old)
         scr_change(old);

@@ -12,7 +12,7 @@ FILE *sec_open(const char *name);       /* reads plain and scrambled files alike
 char *sec_gets(char *s, int size, FILE *f);
 FILE *sec_create(const char *name);
 void sec_printf(FILE *f, const char *fmt, ...);
-enum { RUN_SWAP = 1, RUN_NOSHELL = 2, RUN_WAIT = 4, RUN_CD = 8 };   /* and 256 times the lines of the screen */
+enum { RUN_SWAP = 1, RUN_NOSHELL = 2, RUN_WAIT = 4, RUN_CD = 8, RUN_LINE = 16 };   /* and 256 times the lines of the screen */
 int  dos_run(const char *cmd, int flags);       /* NULL: an interactive shell */
 void disk_flush(void);
 int  sound_ok(void);

@@ -37,6 +37,7 @@ typedef struct term {
 
     int state, np, cur, have_cur, priv, charset_g, avt_ch, avt_row, y1;
     int params[TERM_MAXPARAM];
+    unsigned char last_ch;  /* for ESC [ n b, which repeats it */
 
     void (*reply)(const char *s);
     void (*bell)(void);

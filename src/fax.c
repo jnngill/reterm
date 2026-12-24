@@ -105,7 +105,7 @@ static void put_run(const mhcode *t, int n)
 }
 
 static void put32(unsigned long v) { fwrite(&v, 4, 1, out); }
-static void put16(unsigned v) { fwrite(&v, 2, 1, out); }
+static void put16(unsigned short v) { fwrite(&v, 2, 1, out); }
 
 static int fax_create(const char *path)
 {
@@ -220,7 +220,8 @@ static unsigned in_bits, in_n;
 static int page_open(int n)
 {
     unsigned long at, v;
-    unsigned head[2], count, id, type, i;
+    unsigned short head[2], count, id, type;
+    unsigned i;
     pg.strip = 0;
     fseek(in, 0, SEEK_SET);
     if (fread(head, 2, 2, in) != 2 || head[0] != 0x4949 || head[1] != 42 || fread(&at, 4, 1, in) != 1)
@@ -612,6 +613,7 @@ static int fax_make(const char *path, const char *cover, const char *to)
 
 /* ---- the modem ---- */
 
+#undef R_OK              /* a Windows header has one too */
 enum { R_OK, R_ERROR, R_CONNECT, R_GONE, R_RING, R_TIMEOUT, R_STOP };
 
 static int hung, page_ok, more_pages, connected, dcs_fine;

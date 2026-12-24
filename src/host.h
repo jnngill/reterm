@@ -5,10 +5,13 @@
 /* Security levels. Privileged users also have a level 0-9. */
 enum { SEC_NORMAL, SEC_PRIV, SEC_COSYSOP, SEC_SUPER };
 
+#ifdef RETERM_WIN               /* T-USERS.BBS has these as DOS lays them out */
+#pragma pack(push, 2)
+#endif
 typedef struct {
     char name[36];
     unsigned long pw_hash;
-    unsigned pw_salt;
+    unsigned short pw_salt;
     unsigned char has_pw, security, priv_level, guest, deleted;
     char org[40];
     char addr[3][40];
@@ -16,12 +19,15 @@ typedef struct {
     char data_phone[24];
     char voice_phone[24];
     char private_path[40];
-    unsigned expire;            /* DOS date, 0 none */
-    unsigned first_call, last_call, last_time;
-    unsigned time_per_day, time_today, today;
+    unsigned short expire;            /* DOS date, 0 none */
+    unsigned short first_call, last_call, last_time;
+    unsigned short time_per_day, time_today, today;
     unsigned long calls;
     unsigned char ansi, spare[9];
 } huser;
+#ifdef RETERM_WIN
+#pragma pack(pop)
+#endif
 
 typedef struct {
     char init[40];

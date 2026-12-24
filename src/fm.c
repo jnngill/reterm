@@ -50,6 +50,10 @@ typedef struct {
     char cmd[60];
 } extrule;
 
+#ifdef RETERM_WIN
+#include "win.h"
+#endif
+
 static panel panels[2];
 static int active, two_windows, quiet, picking, drive_ok[26];
 static unsigned long cps;
@@ -82,12 +86,20 @@ static void join(char *out, const char *dir, const char *name)
 /* DOS's own idea of a path: resolves "..", case, 8.3 truncation and SUBST. */
 static void true_name(const char *in, char *out)
 {
+#ifdef RETERM_WIN
+    static char src[PATH_LEN], dst[128];
+#else
     union REGS r;
     struct SREGS s;
     static char src[PATH_LEN], dst[128];
+#endif
 
     strncpy(src, in, sizeof src - 1);
     src[sizeof src - 1] = 0;
+#ifdef RETERM_WIN
+    if (!win_truename(src, dst, sizeof dst))
+        strcpy(dst, in);
+#else
     segread(&s);
     r.h.ah = 0x60;
     s.ds = FP_SEG((char far *)src);
@@ -97,6 +109,7 @@ static void true_name(const char *in, char *out)
     intdosx(&r, &r, &s);
     if (r.x.cflag)
         strcpy(dst, in);
+#endif
     strncpy(out, dst, PATH_LEN - 1);
     out[PATH_LEN - 1] = 0;
     strupr(out);
@@ -120,6 +133,9 @@ static int file_exists(const char *path)
 
 static void current_dir(int drive, char *out)
 {
+#ifdef RETERM_WIN
+    win_drive_dir(drive, out, PATH_LEN);
+#else
     union REGS r;
     struct SREGS s;
     static char sub[66];
@@ -132,6 +148,7 @@ static void current_dir(int drive, char *out)
     sub[0] = 0;
     intdosx(&r, &r, &s);
     sprintf(out, "%c:\\%s", 'A' + drive, r.x.cflag ? "" : sub);
+#endif
 }
 
 /* Uses IOCTL, so it never touches the drive or wakes a floppy. */

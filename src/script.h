@@ -32,7 +32,7 @@ typedef struct {
     unsigned code_len;
     unsigned nvars;
     int ncomments;
-    char comments[SC_COMMENT_LEN][SC_MAX_COMMENTS];
+    char comments[SC_MAX_COMMENTS][SC_COMMENT_LEN];
 } sc_program;
 
 /* Compiles src. Returns 0, or -1 with a message in err. */

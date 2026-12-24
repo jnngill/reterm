@@ -35,4 +35,14 @@ void uart_break(void);
 int  uart_has_fifo(void);
 unsigned long uart_overruns(void);
 
+#ifdef RETERM_WIN
+/* Windows only: a line can also be a telnet or SSH connection. See win/line.c. */
+enum { NET_NONE, NET_TELNET, NET_SSH, NET_TCP };
+int  uart_net(void);                    /* the kind of line that is open */
+const char *uart_net_name(void);
+const char *uart_text(int c);           /* a byte for the terminal: UTF-8 becomes CP437 */
+void uart_putkey(unsigned char c);      /* and a typed character the other way */
+void uart_screen(int cols, int rows);   /* tells the other end about the window */
+#endif
+
 #endif

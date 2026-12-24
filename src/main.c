@@ -27,6 +27,9 @@
 #include "misc.h"
 #include "app.h"
 #include "more.h"
+#ifdef RETERM_WIN
+#include "win.h"
+#endif
 
 
 
@@ -336,7 +339,7 @@ static int draw_held_keys(void)
 
 void draw_status(void)
 {
-    char buf[COLS + 60], left[60], right[40], dev[30];
+    char buf[COLS + 100], left[60], right[40], dev[30];
     int online = uart_is_open() && connected_to[0];
     unsigned long secs = online ? SINCE(online_since) * 10 / 182 : 0;
     long cost;
@@ -352,6 +355,11 @@ void draw_status(void)
     if (held_keys && draw_held_keys())
         return;
 
+#ifdef RETERM_WIN
+    if (uart_net())
+        sprintf(dev, "%s", uart_net_name());
+    else
+#endif
     sprintf(dev, "Async Modem COM%d %s", cfg_port, cfg_line);
     switch (left_page) {
     case SL_LIGHTS: {
@@ -399,8 +407,14 @@ void draw_status(void)
         strcpy(right, "Time ");
         time_text(right + 5, now.hour, now.minute, now.second);
     }
-    sprintf(buf, "%-24.24s\xB3 COM%d: %ld\xFA%s \xB3 %-11.11s \xB3%c%c%c%c\xB3%s", left,
-            cfg_port, cf.baud_status && online && connect_bps > 0 ? connect_bps : cfg_baud, cfg_line, term_emu_names[tt.emu],
+    sprintf(buf + COLS + 60, "COM%d: %ld\xFA%s", cfg_port,
+            cf.baud_status && online && connect_bps > 0 ? connect_bps : cfg_baud, cfg_line);
+#ifdef RETERM_WIN
+    if (uart_net())
+        sprintf(buf + COLS + 60, "%-15s", uart_net_name());
+#endif
+    sprintf(buf, "%-24.24s\xB3 %.25s \xB3 %-11.11s \xB3%c%c%c%c\xB3%s", left,
+            buf + COLS + 60, term_emu_names[tt.emu],
             usage_on ? 'L' : ' ', capture != NULL ? 'C' : ' ', local_echo ? 'E' : ' ',
             tt.add_lf ? 'F' : ' ', right);
     vstr(0, ROWS, buf, A_STATUS);
@@ -612,6 +626,12 @@ static int replay_step(void)
     return 1;
 }
 
+#ifdef RETERM_WIN
+#define PUMP_MOST 8192          /* a network brings more at a time than a modem */
+#else
+#define PUMP_MOST 512
+#endif
+
 void pump(void)
 {
     int c, n = 0;
@@ -624,8 +644,16 @@ void pump(void)
     if (uart_is_open())
         /* while dialing, stop at the modem's answer: whatever follows CONNECT
          * may be a login prompt that a script is about to wait for */
-        while (n++ < 512 && !(dialing && modem_event) && (c = uart_getc()) >= 0)
+        while (n++ < PUMP_MOST && !(dialing && modem_event) && (c = uart_getc()) >= 0)
+#ifdef RETERM_WIN
+        {
+            const char *p;
+            for (p = uart_text(c); *p; p++)
+                receive((unsigned char)*p);
+        }
+#else
             receive(c);
+#endif
     replay_step();
 }
 
@@ -1237,7 +1265,7 @@ int open_port(void)
     uart_table(cf.com_addr[0], sizeof cf.com_addr[0], cf.com_irq, NULL);
     rc = uart_open(cfg_port, (unsigned long)cfg_baud, bits, parity, stop);
     if (rc != 0) {
-        note(rc != -2 ? "Bad port or baud rate" : cf.driver == DRV_UART ? "No UART found on that COM port"
+        note(rc == -3 ? "Another program is using that COM port" : rc != -2 ? "Bad port or baud rate" : cf.driver == DRV_UART ? "No UART found on that COM port"
              : "No FOSSIL driver is loaded");
         return 0;
     }
@@ -1321,6 +1349,10 @@ void call_over(const char *why)
     note(why);
     cost_end(connected_to);
     connected_to[0] = 0;
+#ifdef RETERM_WIN
+    if (uart_net())             /* nothing stays behind, as a modem would */
+        uart_close();
+#endif
     carrier_seen = isi_reading = login_quit = 0;
     left_page = cf.left_off;
     right_page = cf.right_off;
@@ -1336,6 +1368,11 @@ void hang_up(void)
     uart_dtr(0);
     wait_ticks((unsigned)(cf.hang_time * 18L / 100));
     uart_dtr(1);
+#ifdef RETERM_WIN
+    if (uart_net())
+        ;
+    else
+#endif
     if (carrier_seen && uart_carrier())     /* the modem ignores DTR */
         send_modem(cf.hang_str);
     call_over("Line dropped");
@@ -1753,7 +1790,11 @@ void send_bytes(const char *s)
     {
         const char *p;
         for (p = s; *p; p++)
+#ifdef RETERM_WIN
+            uart_putkey(xlat_out[(unsigned char)*p]);
+#else
             uart_putc(xlat_out[(unsigned char)*p]);
+#endif
     }
     if (local_echo)
         term_write(&tt, s, strlen(s));
@@ -1899,7 +1940,7 @@ int expand_macros(const char *p, char *cmd, int size, int *flags, const char *fi
             continue;
         }
         switch (toupper(p[1])) {
-        case 'P': sprintf(add, "%d", cfg_port); break;
+        case 'P': sprintf(add, "%d", cfg_port); *flags |= RUN_LINE; break;
         case 'C': sprintf(add, "%d", cfg_port - 1); break;
         case '0': strcpy(add, dl_path); break;
         case 'B': sprintf(add, "%ld", cfg_baud); break;
@@ -2218,7 +2259,12 @@ static int is_command(unsigned k)
 static void usage(void)
 {
     puts("RETERM [switches]\n"
+#ifdef RETERM_WIN
+         "  /PORT:n      COM port 1-255        /BAUD:n   line speed\n"
+         "  /DIAL:addr   call an address, such as ssh://me@example.com\n"
+#else
          "  /PORT:n      COM port 1-4          /BAUD:n   line speed\n"
+#endif
          "  /LINE:8N1    data/parity/stop      /EMU:name ANSI VT-100 VT-220 VT-52 Avatar\n"
          "  /OPEN        open the port at start\n"
          "  /SCRIPT:name run a script; words after it are its parameters\n"
@@ -2390,7 +2436,9 @@ void host_set_terminal(int slot)
 
 /* A missing floppy or full printer fails the call instead of asking
  * "Abort, Retry, Fail" across the screen. */
+#ifndef RETERM_WIN
 #pragma disable_message(303)
+#endif
 static int __far critical_error(unsigned deverr, unsigned errcode, unsigned far *header)
 {
     return _HARDERR_FAIL;
@@ -2462,6 +2510,9 @@ void scr_change(int lines)
     if (in_modal)
         _fmemcpy(saved_screen, vid, SCREEN_BYTES);
     term_resize(&tt, shadow, ROWS);
+#ifdef RETERM_WIN
+    uart_screen(COLS, ROWS);
+#endif
     hw_forget();
     dirty = 1;
 }
@@ -2481,6 +2532,9 @@ static int external_key(unsigned k)
  * program stays open for its overlays, so check before anything else is opened. */
 static int files_mixed_up(const char *self)
 {
+#ifdef RETERM_WIN
+    return 0;
+#else
     char other[80], *name;
     union REGS r;
     int a, b, bad = 0;
@@ -2514,6 +2568,7 @@ static int files_mixed_up(const char *self)
     }
     unlink(other);
     return bad;
+#endif
 }
 
 int main(int argc, char **argv)
@@ -2522,6 +2577,9 @@ int main(int argc, char **argv)
     const char *start_xlt = NULL, *start_kbd = NULL;
     int i, j, want_open = 0, commander = 0, host_start = 0, mail_start = 0;
     const char *mail_arg = "";
+#ifdef RETERM_WIN
+    const char *dial_arg = NULL;
+#endif
     unsigned k;
 
     if (files_mixed_up(argv[0])) {
@@ -2581,6 +2639,10 @@ int main(int argc, char **argv)
         } else if (strnicmp(a, "CALL:", 5) == 0) {
             mail_start = 3;
             mail_arg = a + 5;
+#ifdef RETERM_WIN
+        } else if (strnicmp(a, "DIAL:", 5) == 0) {
+            dial_arg = a + 5;
+#endif
         } else if (stricmp(a, "NC") == 0) {
             commander = 1;
         } else if (stricmp(a, "HOST") == 0) {
@@ -2683,13 +2745,18 @@ int main(int argc, char **argv)
     if (cf.save_tags)
         tags_keep(0);
     if (cf.ask_dev && !ui_scripted) {
-        static const char *const ports[4] = { "1 COM1", "2 COM2", "3 COM3", "4 COM4" };
-        const char *about[4];
-        for (i = 0; i < 4; i++)
-            about[i] = uart_probe(i + 1) ? "Serial port" : "Not found";
-        i = pick_list(16, 8, 10, NULL, "Start device", ports, about, 4, cfg_port - 1, -1);
+        char text[4][12];
+        const char *ports[4], *about[4];
+        for (i = j = 0; i < 4; i++) {
+            sprintf(text[i], "%d COM%d", i + 1, COM_SLOT(i));
+            ports[i] = text[i];
+            about[i] = uart_probe(COM_SLOT(i)) ? "Serial port" : "Not found";
+            if (COM_SLOT(i) == cfg_port)
+                j = i;
+        }
+        i = pick_list(16, 8, 10, NULL, "Start device", ports, about, 4, j, -1);
         if (i >= 0)
-            cfg_port = i + 1;
+            cfg_port = COM_SLOT(i);
         want_open = 1;
     }
     if (want_open)
@@ -2725,6 +2792,11 @@ int main(int argc, char **argv)
 
     if (cf.save_hist)
         hist_load();
+#ifdef RETERM_WIN
+    if (dial_arg != NULL)
+        host_dial_number(dial_arg, dial_arg);
+    else
+#endif
     if (cf.start_phone)
         phonebook();
     for (;;) {

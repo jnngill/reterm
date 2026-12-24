@@ -648,7 +648,7 @@ static unsigned crc16_step(unsigned crc, unsigned char b)
     crc ^= (unsigned)b << 8;
     for (i = 0; i < 8; i++)
         crc = (crc & 0x8000U) ? (crc << 1) ^ 0x1021 : crc << 1;
-    return crc;
+    return crc & 0xFFFFU;
 }
 
 static unsigned long crc32_step(unsigned long crc, unsigned char b)
@@ -1593,7 +1593,7 @@ static void execute(void)
         case OP_PUSHI:
             NEED(1);
             v = RD16();
-            set_num(sp++, (int)v);
+            set_num(sp++, (short)v);
             break;
         case OP_PUSHS:
             NEED(1);

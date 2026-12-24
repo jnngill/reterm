@@ -5,6 +5,9 @@ scripts, file manager, BBS host and FidoNet mailer. It runs on an 8086 or later,
 MS-DOS 3.3 through 7.x. TerMail, the mail editor,
 is not part of it; `Alt-F11` starts one of your own.
 
+There is also a version for 64-bit Windows 10 and 11, with the same screens in a window
+of its own, for serial ports, telnet and SSH. See [RETERM for Windows](#reterm-for-windows).
+
 ## Running it
 
 Download `RETERM.ZIP` from the [releases](https://github.com/jnngill/reterm/releases) (or build it, see
@@ -28,6 +31,48 @@ ignores DTR by default: press `Alt-H` when `NO CARRIER` appears, and before leav
 `RETERM ?` lists every switch. For the online manual, copy the original `*.HLP`
 files beside it or into `HELP\`.
 
+## RETERM for Windows
+
+One file, `RETERM.EXE`; nothing to install. Its settings go beside it, so put it in a
+folder where you may write. It is built from the same source as the DOS version, and the
+keys, screens and files are the same. For now it has to be built, see below.
+
+**Serial.** `Alt-P` lists the COM ports of the computer, USB adapters too, up to
+921600 baud. While a program that you start with the `!P` code runs, it has the port and
+RETERM does not; most modems hang up when a port changes hands, unless they are set to
+ignore DTR (`AT&D0`).
+
+**Telnet and SSH.** Write the address in the phone number of a phonebook entry, or in
+`Alt-D`, `M`, or after `/DIAL:`
+
+| Number | Calls |
+| --- | --- |
+| `bbs.example.com` or `bbs.example.com:6400` | telnet, port 23 if none is given |
+| `ssh://name@example.com` or `ssh://example.com:2222` | SSH, port 22 if none is given |
+| `tcp://example.com:4000` | a plain connection |
+| `modem:bbs.example.com:6400` | leaves the address to a modem on the serial port |
+| `555-1234` | the modem, as ever |
+
+Add `/utf8` or `/cp437` to the end when letters or boxes come out wrong. Telnet starts
+with CP437, as boards use; SSH works it out from what arrives.
+
+On the first SSH call to a host you see the fingerprint of its key and decide. It is then
+kept in `RETERM.KNW`, and a host whose key has changed is refused. To log in, RETERM takes
+the user name and password of the phonebook entry if there is a password; if not, it tries
+the SSH agent of Windows, then `RETERM.KEY` beside the program, then `id_ecdsa` and
+`id_rsa` in your `.ssh` folder, and then asks. A key file that has a passphrase, or of the
+kind Ed25519, works through the agent only.
+
+**The window** can have any size. Drag to copy, and paste with the right button,
+`Shift-Ins` or `Ctrl-Shift-V`. `Alt-F4` belongs to RETERM; the window closes with its
+X button.
+
+**What differs from DOS.** Names longer than 8.3 show in a short form, though they keep
+their real name on the disk. Host mode answers a modem, not calls by telnet or SSH. There
+is no FOSSIL driver, no memory swapping, and no interrupt or address to set up for a port.
+Scripts cannot set the clock. Passwords in the phonebook are plain text here too, unless
+`Crypt cfg/fon` is on.
+
 ## Settings
 
 | File | Holds |
@@ -39,6 +84,8 @@ files beside it or into `HELP\`.
 | `RETERM.PRO` | External protocols |
 | `RETERM.MON` | Call costs by month |
 | `T-EVENT.BBS` | Timed events |
+| `RETERM.KNW` | Windows: the keys of the SSH hosts you accepted |
+| `RETERM.KEY` | Windows: your private SSH key, if you put one here. Give it to nobody |
 
 Faxes go to `FAX\IN` and `FAX\OUT` as TIFF files. `Alt-F12` needs a Class 2 fax modem.
 
@@ -51,6 +98,8 @@ kept as `.CBK`/`.2CB` and `.PBK`/`.2BK`.
 ## Building and testing
 
 `bash build.sh` from Git Bash needs Open Watcom in `C:\terminate\tools\watcom`.
+`bash win/build.sh` makes the Windows program, `win\build\RETERM.EXE`, and needs
+[Zig](https://ziglang.org) 0.15 as its C compiler.
 The test suites in `tests\` need DOSBox-X, Python and lrzsz. See `SPEC.md`, which
 also lists what is unfinished and what has never been tried on real hardware.
 
@@ -62,6 +111,9 @@ copy, including a copy of the program alone.
 RETERM is a new program, written from the manuals, the file formats and the screens of
 Terminate 5.00. It follows that program's layout, menu labels and keys, and contains none
 of its code, manual or help text. It has no connection with Terminate's authors or owners.
+
+The Windows program contains [libssh2](https://libssh2.org), which has a licence of its
+own: keep `win\libssh2\COPYING` with copies of that program as well.
 
 The licence covers RETERM only. Terminate is "Copyright (c) 1992,97 Strathrory Systems
 Limited"; being abandoned does not end that copyright. None of its files are in this

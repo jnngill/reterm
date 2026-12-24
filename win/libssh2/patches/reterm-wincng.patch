@@ -1,0 +1,133 @@
+--- a/src/wincng.c
++++ b/src/wincng.c
+@@ -330,6 +330,27 @@
+ 
+ #endif
+ 
++/* Drops leading zeros: the length of a bignum becomes the length of the mpint
++ * that is sent or hashed, and that must not have any.
++ */
++static void
++_libssh2_wincng_bignum_trim(_libssh2_bn *bn)
++{
++    ULONG zeros = 0;
++
++    if(!bn || !bn->bignum)
++        return;
++
++    while(zeros + 1 < bn->length && !bn->bignum[zeros])
++        zeros++;
++
++    if(zeros) {
++        memmove(bn->bignum, bn->bignum + zeros, bn->length - zeros);
++        memset(bn->bignum + bn->length - zeros, 0, zeros);
++        bn->length -= zeros;
++    }
++}
++
+ /*******************************************************************/
+ /*
+  * Windows CNG backend: Generic functions
+@@ -1956,6 +1977,12 @@
+         s_trimmed_len--;
+     }
+ 
++    /* These lengths come from the other side */
++    if(r_trimmed_len > *signature_length / 2 ||
++       s_trimmed_len > *signature_length / 2) {
++        return LIBSSH2_ERROR_INVAL;
++    }
++
+     /* Concatenate into zero-filled buffer and zero-pad if necessary */
+     *signature = calloc(1, *signature_length);
+     if(!*signature) {
+@@ -2064,16 +2091,17 @@
+         return LIBSSH2_ERROR_INVAL;
+     }
+ 
+-    if(q->x_len != q->y_len) {
++    if(q->x_len != q->y_len || d_len > q->x_len) {
+         return LIBSSH2_ERROR_INVAL;
+     }
+ 
+     *key = NULL;
+ 
+-    /* Initialize a blob to import */
+-    ecc_blob_len =
+-        sizeof(BCRYPT_ECCPRIVATE_BLOB) + q->x_len + q->y_len + d_len;
+-    ecc_blob = malloc(ecc_blob_len);
++    /* Initialize a blob to import. d has as many bytes as x there, while
++     * here it comes without its leading zeros.
++     */
++    ecc_blob_len = sizeof(BCRYPT_ECCKEY_BLOB) + 3 * (size_t)q->x_len;
++    ecc_blob = calloc(1, ecc_blob_len);
+     if(!ecc_blob) {
+         return LIBSSH2_ERROR_ALLOC;
+     }
+@@ -2092,7 +2120,7 @@
+         q->y,
+         q->y_len);
+     memcpy(
+-        (PUCHAR)ecc_blob + sizeof(BCRYPT_ECCKEY_BLOB) + q->x_len + q->y_len,
++        (PUCHAR)ecc_blob + ecc_blob_len - d_len,
+         d,
+         d_len);
+ 
+@@ -2505,6 +2533,8 @@
+ 
+     _libssh_wincng_reverse_bytes((*secret)->bignum, secret_len);
+ 
++    _libssh2_wincng_bignum_trim(*secret);
++
+     result = LIBSSH2_ERROR_NONE;
+ 
+ cleanup:
+@@ -2512,9 +2542,10 @@
+         _libssh2_wincng_bignum_free(*secret);
+     }
+ 
+-    if(result != LIBSSH2_ERROR_NONE && agreed_secret_handle) {
++    if(agreed_secret_handle) {
+         BCryptDestroySecret(agreed_secret_handle);
+     }
++    BCryptDestroyKey(publickey_handle);
+ 
+     return result;
+ }
+@@ -4004,6 +4035,7 @@
+         }
+ 
+         _libssh2_wincng_safe_free(dh_key_blob, key_length_bytes);
++        _libssh2_wincng_bignum_trim(public);
+ 
+         return 0;
+     }
+@@ -4016,6 +4048,7 @@
+         return -1;
+     if(_libssh2_wincng_bignum_mod_exp(public, g, dhctx->dh_privbn, p))
+         return -1;
++    _libssh2_wincng_bignum_trim(public);
+ 
+     return 0;
+ }
+@@ -4127,6 +4160,8 @@
+             end--;
+         }
+ 
++        _libssh2_wincng_bignum_trim(secret);
++
+         status = 0;
+         _libssh2_wincng.hasAlgDHwithKDF = 1;
+ 
+@@ -4149,7 +4184,10 @@
+ 
+ fb:
+     /* Compute the shared secret */
+-    return _libssh2_wincng_bignum_mod_exp(secret, f, dhctx->dh_privbn, p);
++    if(_libssh2_wincng_bignum_mod_exp(secret, f, dhctx->dh_privbn, p))
++        return -1;
++    _libssh2_wincng_bignum_trim(secret);
++    return 0;
+ }
+ 
+ /* _libssh2_supported_key_sign_algorithms

@@ -66,8 +66,8 @@ static const char *const shake_names[2] = { "Auto", "EMSI only" };
 static const char *const driver_names[4] = { "UART/Serial", "Fossil", "Interrupt 14h", "ISDN fossil (cFos)" };
 
 static const opt_t opts[] = {
-    { "PORT", T_INT, G_CFG, &cfg_port, 1, 4, NULL },
-    { "BAUD", T_LONG, G_CFG, &cfg_baud, 50, 115200L, NULL },
+    { "PORT", T_INT, G_CFG, &cfg_port, 1, COM_MAX, NULL },
+    { "BAUD", T_LONG, G_CFG, &cfg_baud, 50, BAUD_MAX, NULL },
     { "LINE", T_STR, G_CFG, cfg_line, sizeof cfg_line, 0, NULL },
     ONOFF("SOUND_DEAF", deaf), ONOFF("CONNECT_ALARM", connect_alarm), ONOFF("TRANSFER_BEEP", xfer_beep),
     ONOFF("KEY_CLICK", key_click), ONOFF("START_PHONE", start_phone), ONOFF("JUMP_BACK", jump_back),
@@ -148,7 +148,7 @@ static const opt_t opts[] = {
     INT("ASC_ABORT", asc_abort, 0, 255), INT("ASC_LINE", asc_line, 0, 99),
     INT("ASC_CHAR", asc_char, 0, 99), INT("SCRIPT_DELAY", script_delay, 0, 999),
     INT("LOGIN_TIMEOUT", login_timeout, 5, 999), INT("INFO_TIME", info_time, 1, 999),
-    INT("FAX_PORT", fax_port, 1, 4), STR("COUNTRY", country),
+    INT("FAX_PORT", fax_port, 1, COM_MAX), STR("COUNTRY", country),
     STR("AUDIO", audio), STR("SEPARATORS", separators),
     STR("DRIVES", drives), STR("RING", ring),
     STR("OK_STR", ok_str), STR("BAUD_BEFORE", baud_before),
@@ -1239,15 +1239,23 @@ static void devices(void)
         vstr(26, 4, "Device       Port  Baud  Com  Address  IRQ  Vector", A_BOX);
         for (i = 0; i < 4; i++) {
             unsigned char a = i == cur ? A_BAR : A_BOX;
+            int port = COM_SLOT(i);
+#ifndef RETERM_WIN
             unsigned b = *(unsigned far *)MK_FP(0x40, i * 2);
-            sprintf(s, "%cAsync Modem COM%d %-4s", i + 1 == cfg_port && cf.driver == DRV_UART ? 0xFE : ' ', i + 1, cfg_line);
+#endif
+            sprintf(s, "%cAsync Modem COM%d %-4s", port == cfg_port && cf.driver == DRV_UART ? 0xFE : ' ', port, cfg_line);
             vstr(2, 6 + i, s, a);
+#ifdef RETERM_WIN
+            sprintf(s, "%-14s%-3d%6ld  %s  Windows driver", port == cfg_port && uart_is_open() && !uart_net() ? "Open"
+                    : uart_probe(port) ? "Serial port" : "Not found", port, cfg_baud, cfg_line);
+#else
             if (i + 1 == cfg_port && uart_is_open())
                 strcpy(s, uart_has_fifo() ? "16550A FIFO" : "8250/16450");
             else
                 strcpy(s, b == base[i] ? "UART" : "No UART");
             sprintf(s + strlen(s), "%*s%d %6ld  %s  $%04X     %d    $%02X", (int)(15 - strlen(s)), "",
                     i + 1, cfg_baud, cfg_line, base[i], cf.com_irq[i], cf.com_irq[i] + 8);
+#endif
             vstr(26, 6 + i, s, A_HOT);
         }
         for (i = 4; i < DEV_ROWS; i++) {
@@ -1289,7 +1297,7 @@ static void devices(void)
                 cfg_baud = 57600L;
             reopen = 1;
         } else if (cur == DEV_FAX && k == K_ENTER) {
-            cf.fax_port = cf.fax_port % 4 + 1;
+            cf.fax_port = COM_NEXT(cf.fax_port);
         } else if (cur == DEV_CONFIG && k == K_ENTER) {
             ed_comports();
             reopen = 1;
@@ -1305,11 +1313,11 @@ static void devices(void)
             reopen = 1;
         } else if (cur < 4 && (k & 0xFF) == ' ') {
             cf.driver = DRV_UART;
-            cfg_port = cur + 1;
+            cfg_port = COM_SLOT(cur);
             reopen = 1;
         } else if (cur < 4 && k == K_ENTER) {
             cf.driver = DRV_UART;
-            cfg_port = cur + 1;
+            cfg_port = COM_SLOT(cur);
             under2 = push_screen();
             comm_params();
             pop_screen(under2);

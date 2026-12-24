@@ -210,7 +210,7 @@ static unsigned crc16_add(unsigned crc, unsigned char b)
     crc ^= (unsigned)b << 8;
     for (i = 0; i < 8; i++)
         crc = (crc & 0x8000U) ? (crc << 1) ^ 0x1021 : crc << 1;
-    return crc;
+    return crc & 0xFFFFU;
 }
 
 static void send_far(const char far *s, unsigned n)

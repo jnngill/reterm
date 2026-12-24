@@ -75,7 +75,7 @@ static void cp_draw(int port, long baud, const char *line, int cur)
         if (i < 6) {
             vhot(CP_X + 1, cp_row_y(i), left[i], a, i == cur ? a : (unsigned char)A_HEAD);
         } else {
-            sprintf(s, " COM~%d~", i - 5);
+            sprintf(s, " COM~%d~", COM_SLOT(i - 6));
             vhot(CP_X + 1, cp_row_y(i), s, a, i == cur ? a : (unsigned char)A_HEAD);
         }
     }
@@ -92,7 +92,12 @@ static void cp_draw(int port, long baud, const char *line, int cur)
 
 void comm_params(void)
 {
-    static const long bauds[] = { 300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200L };
+    static const long bauds[] = { 300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200L
+#ifdef RETERM_WIN
+        , 230400L, 460800L, 921600L
+#endif
+    };
+    enum { NBAUDS = sizeof bauds / sizeof bauds[0] };
     static const char parities[] = "NEOMS";
     int port = cfg_port, cur = CP_BAUD, go = 0, i, c;
     long baud = cfg_baud;
@@ -115,7 +120,7 @@ void comm_params(void)
         else if (c == 'V' || (k == K_ENTER && cur == CP_SAVE))
             go = 1;
         else if (c >= '1' && c <= '4') {
-            port = c - '0';
+            port = COM_SLOT(c - '1');
             go = 1;
         } else if (c >= 'A' && c <= 'L') {
             const char *q = cp_presets[c - 'A'];
@@ -125,12 +130,12 @@ void comm_params(void)
         } else if (k == K_ENTER) {
             switch (cur) {
             case 0:
-                port = port % 4 + 1;
+                port = COM_NEXT(port);
                 break;
             case 1:
-                for (i = 0; i < 8 && bauds[i] != baud; i++)
+                for (i = 0; i < NBAUDS - 1 && bauds[i] != baud; i++)
                     ;
-                baud = bauds[i < 8 ? i + 1 : 0];
+                baud = bauds[i < NBAUDS - 1 ? i + 1 : 0];
                 break;
             case 2:
                 line[0] = line[0] == '8' ? '5' : (char)(line[0] + 1);
@@ -143,7 +148,7 @@ void comm_params(void)
                 line[2] = line[2] == '1' ? '2' : '1';
                 break;
             default:
-                port = cur - CP_SAVE;
+                port = COM_SLOT(cur - CP_SAVE - 1);
                 go = 1;
             }
         }

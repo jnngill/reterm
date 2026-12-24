@@ -573,6 +573,10 @@ static void csi(term_t *t, unsigned char b)
             n = room;
         fill(t, at, at + n);
         break;
+    case 'b':
+        for (n = n > t->w ? t->w : n; n > 0 && t->last_ch; n--)
+            print_byte(t, t->last_ch);
+        break;
     case 'S':
         scroll_up(t, t->top, n, 1);
         break;
@@ -788,7 +792,7 @@ void term_putc(term_t *t, unsigned char b)
         else if (b < 32 || (b == 127 && t->emu != EMU_ANSI && t->emu != EMU_AVATAR))
             control(t, b);
         else
-            print_byte(t, b);
+            print_byte(t, t->last_ch = b);
         break;
     case ST_ESC:
         t->state = ST_GROUND;
