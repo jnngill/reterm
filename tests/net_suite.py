@@ -14,6 +14,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -78,8 +79,8 @@ class Net:
     def book(self, number, user='', password=''):
         self.put('RETERM.FON', 'TEST|%s|1|19200|8N1|ANSI|%s|%s||\n' % (number, user, password))
 
-    def start(self, *args):
-        env = dict(os.environ, RETERM_HEADLESS='1', USERPROFILE=self.dir + '/home')
+    def start(self, *args, **more):
+        env = dict(dict(os.environ, RETERM_HEADLESS='1'), **more, USERPROFILE=self.dir + '/home')
         self.p = subprocess.Popen([self.dir + '/RETERM.EXE'] + list(args), cwd=self.dir, env=env)
         end = time.time() + 10
         self.h = None
@@ -389,6 +390,75 @@ def hang_up_ends_the_call(n):
     c = socket.create_connection(('127.0.0.1', n.telnet))
     c.close()
     assert '127.0.0.1' not in n.screen().split('\n')[24], n.screen()
+
+
+class RestartingModem(threading.Thread):
+    """A modem on Wi-Fi: deaf for some seconds after DTR moves (here: a new connection),
+    then it says CONNECTED TO and its network, which is no answer to a call."""
+    BOOT = 5
+
+    def __init__(self, answer):
+        super().__init__(daemon=True)
+        self.srv = socket.socket()
+        self.srv.bind(('127.0.0.1', 0))
+        self.srv.listen(1)
+        self.port = self.srv.getsockname()[1]
+        self.answer, self.heard, self.starts = answer, [], 0
+        self.start()
+
+    def run(self):
+        while True:
+            c, _ = self.srv.accept()
+            self.starts += 1
+            c.sendall(b'\x02r\x9c~\x0c')
+            end, line = time.time() + self.BOOT, b''
+            c.settimeout(0.05)
+            banner = False
+            while True:
+                if not banner and time.time() > end:
+                    banner = True
+                    c.sendall(b'\r\nModem v4\r\nCONNECTED TO home (10.0.0.2)\r\nREADY.\r\n')
+                try:
+                    got = c.recv(500)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                if not got:
+                    break
+                if not banner:
+                    continue                # nobody is listening yet
+                line += got
+                while b'\r' in line:
+                    cmd, line = line.split(b'\r', 1)
+                    self.heard.append(cmd)
+                    c.sendall(cmd + b'\r\n' + (self.answer if cmd.startswith(b'ATDT') else b'OK') + b'\r\n')
+
+
+def modem_call(n, answer):
+    m = RestartingModem(answer)
+    n.put('RETERM.FON', 'TEST|modem:bbs.example.com:6400|1|19200|8N1|ANSI||||\n')
+    n.start(RETERM_HEADLESS='2', RETERM_COM1='127.0.0.1:%d' % m.port)
+    n.dial()
+    return m
+
+
+@case
+def restarting_modem_gets_the_call(n):
+    m = modem_call(n, b'CONNECT 19200\r\nWelcome to the board')
+    n.see('Waiting for the modem', 3)
+    n.see('Welcome to the board', 20)
+    assert m.heard[-1] == b'ATDTbbs.example.com:6400', m.heard
+    n.see('Connected', 5)
+
+
+@case
+def restarting_modem_is_not_taken_for_an_answer(n):
+    m = modem_call(n, b'NO ANSWER')
+    s = n.see('NO ANSWER', 20)
+    n.see('No connection', 3)
+    assert 'Connected' not in n.screen(), s
+    assert any(h.startswith(b'ATDT') for h in m.heard), m.heard
 
 
 @case

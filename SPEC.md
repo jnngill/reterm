@@ -43,7 +43,7 @@ in `C:\terminate\reference` as a local reference and are not part of RETERM.
 
 | Test | Proves | How |
 | --- | --- | --- |
-| `tests/net_suite.py` | Telnet, SSH and TCP calls, keys and host keys, Zmodem both ways, the keyboard | `python tests/net_suite.py`, with `tests/sshd` built to `build/sshd.exe` (`go build`) |
+| `tests/net_suite.py` | Telnet, SSH and TCP calls, keys and host keys, Zmodem both ways, a modem that restarts, the keyboard | `python tests/net_suite.py`, with `tests/sshd` built to `build/sshd.exe` (`go build`) |
 | `tests/winbox.py` | The DOS suites on the Windows program | `python tests/winbox.py tests/SUITE.py`, or `WIN=1 bash tests/runall.sh DIR` |
 | `tests/winshot.py` | A picture of the window, dot by dot | `winshot.py DIR OUT.png 1000x660 KEYS` |
 

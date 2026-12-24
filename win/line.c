@@ -43,6 +43,7 @@ typedef struct line {
 } line;
 
 static line *cur;
+static ULONGLONG dtr_up;
 int uart_driver;
 static volatile int moved;
 static int stuck;
@@ -770,6 +771,32 @@ static int com_setup(line *l, unsigned long baud, int bits, char parity, int sto
     return SetCommState(l->port, &d);
 }
 
+int uart_keep(int port, unsigned long baud, int databits, char parity, int stopbits)
+{
+    DCB d;
+    if (cur == NULL || cur->com != port || cur->state != LS_UP || cur->port == INVALID_HANDLE_VALUE)
+        return 0;
+    memset(&d, 0, sizeof d);
+    d.DCBlength = sizeof d;
+    if (!GetCommState(cur->port, &d))
+        return 0;
+    if (d.BaudRate != baud || d.ByteSize != databits || d.Parity > 4 || "NOEMS"[d.Parity] != toupper(parity)
+        || d.StopBits != (stopbits == 2 ? TWOSTOPBITS : ONESTOPBIT))
+        return com_setup(cur, baud, databits, parity, stopbits);
+    return 1;
+}
+
+/* The tests have a modem at the end of a network line, and ask for this with 2. */
+unsigned long uart_dtr_age(void)
+{
+    char s[4] = "";
+    int net = GetEnvironmentVariableA("RETERM_HEADLESS", s, sizeof s) && s[0] == '2';
+    ULONGLONG n = GetTickCount64() - dtr_up;
+    if (cur == NULL || !cur->com || (cur->port == INVALID_HANDLE_VALUE && !net))
+        return 0xFFFFFFFFUL;
+    return n < 0xFFFFFFFFUL ? (unsigned long)n : 0xFFFFFFFFUL;
+}
+
 int uart_open(int port, unsigned long baud, int databits, char parity, int stopbits)
 {
     WCHAR name[24];
@@ -780,6 +807,7 @@ int uart_open(int port, unsigned long baud, int databits, char parity, int stopb
 
     if (cur != NULL || port < 1 || port > 255 || baud == 0)
         return -1;
+    dtr_up = GetTickCount64();
     if (com_mapped(port, host, sizeof host)) {
         char why[128];
         int s;
@@ -989,6 +1017,8 @@ unsigned uart_lights(void)
 void uart_dtr(int on)
 {
     dtr = on;
+    if (on)
+        dtr_up = GetTickCount64();
     if (cur == NULL)
         return;
     if (cur->port != INVALID_HANDLE_VALUE) {

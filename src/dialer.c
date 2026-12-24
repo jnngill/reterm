@@ -288,6 +288,43 @@ static int dial_net(entry_t *e)
 }
 #endif
 
+#ifdef RETERM_WIN
+#define BOOT_TICKS (20 * 18UL)
+
+/* The port as it is, when it is right for this call and no other call is on it: opening
+ * it again moves DTR, and many a modem on USB or Wi-Fi restarts at that. */
+static int port_kept(void)
+{
+    int bits, stop;
+    char parity;
+    return !connected_to[0] && !uart_carrier() && parse_line(cfg_line, &bits, &parity, &stop)
+        && uart_keep(cfg_port, (unsigned long)cfg_baud, bits, parity, stop);
+}
+
+/* Such a modem hears nothing for some seconds, so ask until it answers. 0 for Esc. */
+static int modem_awake(void)
+{
+    static int silent;          /* one that never says OK is waited for only once */
+    unsigned long start = TICKS, asked = TICKS;
+    if (silent || modem_ok || uart_dtr_age() > 20000UL)
+        return 1;
+    note("Waiting for the modem");
+    while (!modem_ok) {
+        if (SINCE(start) > BOOT_TICKS) {
+            silent = 1;
+            return 1;
+        }
+        if (SINCE(asked) > 3 * 18) {
+            asked = TICKS;
+            send_modem(cf.init);
+        }
+        if (!wait_ticks(2))
+            return 0;
+    }
+    return wait_ticks(18);      /* the answers to what was asked before */
+}
+#endif
+
 static int dial_once(entry_t *e)
 {
     int i, got, rc = DIAL_FAILED;
@@ -302,6 +339,7 @@ static int dial_once(entry_t *e)
 #ifdef RETERM_WIN
     if (net_address(e->number))
         return dial_net(e);
+    if (!port_kept())
 #endif
     if (!open_port())
         return DIAL_STOPPED;
@@ -310,9 +348,14 @@ static int dial_once(entry_t *e)
     dl.waiting = 0;
     dl.began = TICKS;
     dl.until = cf.dial_time * 18UL;
+    modem_ok = 0;
     send_modem(cf.init);
     if (!wait_ticks(18))
         return DIAL_STOPPED;
+#ifdef RETERM_WIN
+    if (!modem_awake())
+        return DIAL_STOPPED;
+#endif
     send_modem(cf.prefix);
     dial_began = TICKS;
     phone_number(number, e->number);
@@ -332,6 +375,7 @@ static int dial_once(entry_t *e)
         if (modem_event == 1) {
             dialing = 0;
             dial_connected(e);
+            connect_noted();
             return DIAL_CONNECTED;
         }
         if (modem_event == 2) {

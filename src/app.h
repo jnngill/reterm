@@ -113,6 +113,8 @@ extern entry_t *last_entry;
 extern term_t tt;
 extern cell_t far *shadow;
 extern cell_t far *dialer_cells;
+extern int modem_ok;
+void connect_noted(void);
 extern int in_modal, dirty, local_echo, modem_event, dialing, login_quit, ring_pending, carrier_seen;
 extern int left_page, right_page, dialer_up, auto_pending, script_running, iemsi_pending, isi_reading;
 extern int doorway_on, chat_on, music_on, xfer_was_upload;

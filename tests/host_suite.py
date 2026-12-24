@@ -42,6 +42,11 @@ def rd(p):
 def force(fn, path, _):
     if os.path.exists(path):
         os.chmod(path, stat.S_IWRITE)
+        for wait in range(50):      # a program that was stopped lets go of its files a little later
+            try:
+                return fn(path)
+            except PermissionError:
+                time.sleep(0.1)
         fn(path)
 
 

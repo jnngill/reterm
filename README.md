@@ -42,6 +42,10 @@ keys, screens and files are the same. For now it has to be built, see below.
 RETERM does not; most modems hang up when a port changes hands, unless they are set to
 ignore DTR (`AT&D0`).
 
+Many a modem on USB or Wi-Fi restarts when the port is opened or a call is hung up, and
+hears nothing for some seconds. Before a call RETERM waits up to 20 seconds for its `OK`,
+and it leaves the port open between calls. In the terminal, wait for it yourself.
+
 **Telnet and SSH.** Write the address in the phone number of a phonebook entry, or in
 `Alt-D`, `M`, or after `/DIAL:`
 

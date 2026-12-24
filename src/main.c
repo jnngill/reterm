@@ -502,6 +502,9 @@ int tail_has(const char *list)
 
 static int conn_at = -1;        /* where the CONNECT line is being kept */
 
+static int conn_ended;          /* that line is complete, but the call not noted yet */
+int modem_ok;                   /* the modem has said OK */
+
 /* The modem has said at what speed it connected. */
 static void connect_line(void)
 {
@@ -524,6 +527,27 @@ static void connect_line(void)
         }
     }
     dirty = 1;
+}
+
+/* The dialer has noted the call, so the speed can be put to its entry. */
+void connect_noted(void)
+{
+    if (conn_ended) {
+        conn_ended = 0;
+        connect_line();
+    }
+}
+
+/* 1 when the modem says that a call is through. CONNECT alone waits for the next
+ * character: a modem on Wi-Fi says CONNECTED TO and its network when it starts. */
+static int connect_seen(void)
+{
+    const char *end = match_tail + sizeof match_tail - 1;
+    if (!tail_has(cf.connect))
+        return 0;
+    if (strstr(cf.connect, "CONNECTED") != NULL)
+        return 1;
+    return strstr(match_tail, "CONNECTED") == NULL && strcmp(end - 7, "CONNECT") != 0;
 }
 
 static void modem_track(int c)
@@ -566,15 +590,24 @@ static void modem_track(int c)
         note("Chat ended");
         match_tail[sizeof match_tail - 2] = ' ';
     }
-    if (tail_has(cf.connect)) {
+    if (c == '\r' && strstr(match_tail, "OK\r") != NULL)
+        modem_ok = 1;
+    if (connect_seen()) {
         if (dialing && !modem_event) {
             conn_at = 0;
             connect_text[0] = 0;
             connect_bps = 0;
+            conn_ended = c == '\r';
+            if (conn_ended) {
+                conn_at = -1;
+            } else if (c >= 32) {
+                connect_text[conn_at++] = (char)c;
+                connect_text[conn_at] = 0;
+            }
         }
         modem_event = 1;
     }
-    else if (tail_has(cf.no_connect))
+    else if (tail_has(cf.no_connect) || (dialing && strstr(match_tail, "NO ANSWER") != NULL))
         modem_event = 2;
     if (cf.auto_answer && c == '\r' && !dialing && !connected_to[0] && cf.ring[0] && strstr(match_tail, cf.ring) != NULL) {
         ring_pending = 1;
