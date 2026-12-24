@@ -7,7 +7,8 @@ is not part of it; `Alt-F11` starts one of your own.
 
 ## Running it
 
-Build it (see below), copy `build\RETERM.EXE` to a DOS machine and run `RETERM`. `Alt-Z` lists the keys.
+Download `RETERM.ZIP` from the [releases](https://github.com/jnngill/reterm/releases) (or build it, see
+below), copy `RETERM.EXE` to a DOS machine and run `RETERM`. `Alt-Z` lists the keys.
 
 On a MiSTer it can also run from the shared `E:` drive, if `SHARE` is not loaded. With
 `SHARE`, the driver of that drive (MISTERFS) makes DOS mix up files that are open at the
