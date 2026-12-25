@@ -66,7 +66,7 @@ static const char *const shake_names[2] = { "Auto", "EMSI only" };
 static const char *const driver_names[4] = { "UART/Serial", "Fossil", "Interrupt 14h", "ISDN fossil (cFos)" };
 
 static const opt_t opts[] = {
-    { "PORT", T_INT, G_CFG, &cfg_port, 1, COM_MAX, NULL },
+    { "PORT", T_INT, G_CFG, &cfg_port, 1, PORT_MAX, NULL },
     { "BAUD", T_LONG, G_CFG, &cfg_baud, 50, BAUD_MAX, NULL },
     { "LINE", T_STR, G_CFG, cfg_line, sizeof cfg_line, 0, NULL },
     ONOFF("SOUND_DEAF", deaf), ONOFF("CONNECT_ALARM", connect_alarm), ONOFF("TRANSFER_BEEP", xfer_beep),
@@ -1212,15 +1212,23 @@ static void devices(void)
 {
     unsigned base[4];
     static const char *const other[DEV_ROWS - 4] = {
-        "ISDN CAPI 1.1", "ISDN-device (cFos)", "Fossil", "Interrupt 14h", "Fax device", "", "",
+#ifdef RETERM_WIN
+        "Telnet modem",
+#else
+        "ISDN CAPI 1.1",
+#endif
+        "ISDN-device (cFos)", "Fossil", "Interrupt 14h", "Fax device", "", "",
         "Configure comports", "Check IRQ", "Set default values", "Auto installation"
     };
     enum { DEV_CFOS = 5, DEV_FOSSIL, DEV_INT14, DEV_FAX, DEV_CONFIG = 11, DEV_IRQ, DEV_DEFAULTS, DEV_FIND };
-    int cur = cfg_port - 1, i, reopen = 0;
+    int cur = 0, i, reopen = 0;
     unsigned k;
     char s[80];
     cell_t far *under = push_screen(), *under2;
 
+    for (i = 0; i < PORT_MENU; i++)
+        if (PORT_AT(i) == cfg_port)
+            cur = i;
     for (;;) {
         uart_table(cf.com_addr[0], sizeof cf.com_addr[0], cf.com_irq, base);
         vframe(1, 3, 77, 19, NULL, "Communications setup");
@@ -1259,7 +1267,7 @@ static void devices(void)
             vstr(26, 6 + i, s, A_HOT);
         }
         for (i = 4; i < DEV_ROWS; i++) {
-            unsigned char a = i == cur ? A_BAR : (unsigned char)(i == 4 ? OFF : A_BOX);
+            unsigned char a = i == cur ? A_BAR : (unsigned char)(i == 4 && PORT_MENU == 4 ? OFF : A_BOX);
             if (other[i - 4][0] == 0)
                 continue;
             vfill(2, 6 + i, 22, 1, ' ', a);
@@ -1267,8 +1275,16 @@ static void devices(void)
             if ((i == DEV_FOSSIL && cf.driver == DRV_FOSSIL) || (i == DEV_INT14 && cf.driver == DRV_INT14)
                 || (i == DEV_CFOS && cf.driver == DRV_CFOS))
                 vput(2, 6 + i, 0xFE, a);
+#ifdef RETERM_WIN
+            if (i == 4) {
+                if (cfg_port == TELNET_PORT && cf.driver == DRV_UART)
+                    vput(2, 6 + i, 0xFE, a);
+                vstr(26, 6 + i, "Calls addresses: ATDT bbs.example.com:23", A_HOT);
+            }
+#endif
             if (i >= DEV_CFOS && i <= DEV_INT14) {
-                sprintf(s, "%-15s%d %6ld  %s", i == DEV_INT14 ? "Interrupt 14h" : "Fossil", cfg_port, cfg_baud, cfg_line);
+                sprintf(s, "%-15s%d %6ld  %s", i == DEV_INT14 ? "Interrupt 14h" : "Fossil",
+                        cfg_port > COM_MAX ? 1 : cfg_port, cfg_baud, cfg_line);
                 vstr(26, 6 + i, s, A_HOT);
             } else if (i == DEV_FAX) {
                 sprintf(s, "%-15s%d  19200  8N1", "Fax modem", cf.fax_port);
@@ -1276,7 +1292,7 @@ static void devices(void)
             }
         }
         vstr(26, 20, "\xFE = Default device", A_BOX);
-        help_line(cur < 4 ? "Return changes speed and data format, Space selects the default device"
+        help_line(cur < PORT_MENU ? "Return changes speed and data format, Space selects the default device"
                   : cur == DEV_DEFAULTS ? "Go back to COM1 at 19200 8N1" : cur == 4 ? "RETERM does not have this function"
                   : cur == DEV_FAX ? "Return changes the COM port of the fax modem"
                   : cur == DEV_CONFIG ? "Addresses and interrupts of the COM ports"
@@ -1297,7 +1313,9 @@ static void devices(void)
                 cfg_baud = 57600L;
             reopen = 1;
         } else if (cur == DEV_FAX && k == K_ENTER) {
-            cf.fax_port = COM_NEXT(cf.fax_port);
+            do {
+                cf.fax_port = COM_NEXT(cf.fax_port);
+            } while (cf.fax_port > COM_MAX);
         } else if (cur == DEV_CONFIG && k == K_ENTER) {
             ed_comports();
             reopen = 1;
@@ -1311,13 +1329,13 @@ static void devices(void)
                 cfg_port = i;
             }
             reopen = 1;
-        } else if (cur < 4 && (k & 0xFF) == ' ') {
+        } else if (cur < PORT_MENU && (k & 0xFF) == ' ') {
             cf.driver = DRV_UART;
-            cfg_port = COM_SLOT(cur);
+            cfg_port = PORT_AT(cur);
             reopen = 1;
-        } else if (cur < 4 && k == K_ENTER) {
+        } else if (cur < PORT_MENU && k == K_ENTER) {
             cf.driver = DRV_UART;
-            cfg_port = COM_SLOT(cur);
+            cfg_port = PORT_AT(cur);
             under2 = push_screen();
             comm_params();
             pop_screen(under2);

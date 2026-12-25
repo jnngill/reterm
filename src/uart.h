@@ -38,6 +38,8 @@ unsigned long uart_overruns(void);
 #ifdef RETERM_WIN
 /* Windows only: a line can also be a telnet or SSH connection. See win/line.c. */
 enum { NET_NONE, NET_TELNET, NET_SSH, NET_TCP };
+#define TELNET_PORT 256                 /* a port with a modem in it that dials addresses */
+void line_terminal(const char *term, int cols, int rows);       /* what such a call says of us */
 int  uart_keep(int port, unsigned long baud, int databits, char parity, int stopbits);
                                         /* 1 when that port is open, now with these settings */
 unsigned long uart_dtr_age(void);       /* milliseconds since DTR of a COM port went up */

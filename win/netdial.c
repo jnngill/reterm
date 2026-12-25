@@ -106,9 +106,12 @@ int net_address(const char *number)
     return parse(number, &kind, user, host, &port, &text) != 0;
 }
 
+static const char *const terms[EMU_COUNT] = { "ansi", "vt100", "vt220", "vt52", "avatar" };
+
+void net_terminal(void) { line_terminal(terms[tt.emu], COLS, ROWS); }
+
 int net_begin(const char *number, const char *user, const char *pass, int emu)
 {
-    static const char *const terms[EMU_COUNT] = { "ansi", "vt100", "vt220", "vt52", "avatar" };
     char name[64], host[128];
     int kind, port, text;
     if (parse(number, &kind, name, host, &port, &text) != 1)

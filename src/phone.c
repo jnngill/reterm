@@ -26,7 +26,7 @@ unsigned long book_lock;        /* check value of the phonebook's password */
 void book_defaults(entry_t *e)
 {
     memset(e, 0, sizeof *e);
-    sprintf(e->port, "%d", cfg_port);
+    PORT_PUT(e->port, cfg_port);
     sprintf(e->baud, "%ld", cfg_baud);
     strcpy(e->line, cfg_line);
     strcpy(e->emu, "ANSI");
@@ -176,7 +176,12 @@ int entry_form(entry_t *e, const char *title)
     for (;;) {
         /* what a field takes, for those that are not plain */
         static const char *const hints[FORM_FIELDS] = {
-            "", "", "", "", "", "", "", "", "File, or number of a mini script", "", "", "", "",
+#ifdef RETERM_WIN
+            "", "", "A number, or Telnet",
+#else
+            "", "", "",
+#endif
+            "", "", "", "", "", "File, or number of a mini script", "", "", "", "",
             "Such as 08:00-23:00, empty is always", "A .KBD file", "An .XLT file", "0 to 15, 0 is the usual one"
         };
         vfill(FORM_X, 20, 46, 1, ' ', A_BOX);

@@ -19,7 +19,7 @@
 #define CP_W 34
 #define CP_BAUD 1           /* the row the cursor starts on */
 #define CP_SAVE 5
-#define CP_ROWS 10          /* Port to Save, then COM1 to COM4 */
+#define CP_ROWS (6 + PORT_MENU) /* Port to Save, then COM1 to COM4 */
 
 static const char cp_presets[12][10] = {
     "57600,8N1", "38400,8N1", "19200,8N1", " 9600,8N1", " 2400,8N1", " 1200,8N1",
@@ -63,9 +63,9 @@ static void cp_draw(int port, long baud, const char *line, int cur)
 
     vstr(CP_X + 2, CP_Y + 1, "Current", A_BOX);
     vstr(CP_X + 2, CP_Y + 2, "Device", A_BOX);
-    sprintf(s, "COM%d, %ld,%s", port, baud, line);
+    sprintf(s, "%s, %ld,%s", port_name(port), baud, line);
     vstr(CP_X + 12, CP_Y + 1, s, A_HOT);
-    sprintf(s, "Async Modem COM%d %s", port, line);
+    sprintf(s, "%s %s", port_device(port), line);
     vstr(CP_X + 12, CP_Y + 2, s, A_HOT);
     vstr(CP_X + 2, CP_Y + 4, "Device", A_SHADOW);
 
@@ -75,11 +75,14 @@ static void cp_draw(int port, long baud, const char *line, int cur)
         if (i < 6) {
             vhot(CP_X + 1, cp_row_y(i), left[i], a, i == cur ? a : (unsigned char)A_HEAD);
         } else {
-            sprintf(s, " COM~%d~", COM_SLOT(i - 6));
+            if (i < 10)
+                sprintf(s, " COM~%d~", COM_SLOT(i - 6));
+            else
+                strcpy(s, " ~T~elnet");
             vhot(CP_X + 1, cp_row_y(i), s, a, i == cur ? a : (unsigned char)A_HEAD);
         }
     }
-    for (i = 4; i < 8; i++) {
+    for (i = PORT_MENU; i < 8; i++) {
         sprintf(s, "COM%d", i + 1);
         vstr(CP_X + 2, CP_Y + 16 + i - 4 + 0, s, A_SHADOW);
     }
@@ -122,6 +125,9 @@ void comm_params(void)
         else if (c >= '1' && c <= '4') {
             port = COM_SLOT(c - '1');
             go = 1;
+        } else if (c == 'T' && PORT_MENU > 4) {
+            port = PORT_AT(4);
+            go = 1;
         } else if (c >= 'A' && c <= 'L') {
             const char *q = cp_presets[c - 'A'];
             baud = atol(q);
@@ -148,7 +154,7 @@ void comm_params(void)
                 line[2] = line[2] == '1' ? '2' : '1';
                 break;
             default:
-                port = COM_SLOT(cur - CP_SAVE - 1);
+                port = PORT_AT(cur - CP_SAVE - 1);
                 go = 1;
             }
         }
@@ -163,7 +169,7 @@ void comm_params(void)
         dirty = 1;
         i = open_port();
         if (i)
-            note("Port opened");
+            note(cfg_port > COM_MAX ? "Telnet port open: type ATDT and an address" : "Port opened");
         conf_changed();
     }
 }

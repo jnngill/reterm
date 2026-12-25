@@ -790,9 +790,17 @@ void phone_global(int cur)
                 continue;
             break;
         case 4:
+#ifdef RETERM_WIN
+            if (!ask_text("COM port, a number or Telnet", with, PORT_SIZE))
+                continue;
+            v = port_number(with);
+            if (v < 1 || v > PORT_MAX)
+                continue;
+#else
             v = 1;
             if (!number_ask("COM port, 1 to 4", &v, 1, 4))
                 continue;
+#endif
             break;
         case 5:
             if (!ask_text("Script file or mini script number", with, 13))
@@ -834,7 +842,7 @@ void phone_global(int cur)
                 if (strcmp(e->baud, find) != 0)
                     continue;
             case 3: strcpy(e->baud, with); break;
-            case 4: sprintf(e->port, "%d", v); break;
+            case 4: PORT_PUT(e->port, v); break;
             case 5: copy_field(e->script, with, sizeof e->script); break;
             case 6: copy_field(e->dlpath, with, sizeof e->dlpath); break;
             case 7: strcpy(e->user, with); break;
@@ -1007,7 +1015,7 @@ entry_t *phone_manual(void)
     if (!manual.name[0]) {
         book_defaults(&manual);
         strcpy(manual.name, "Manual");
-        sprintf(manual.port, "%d", cfg_port);
+        PORT_PUT(manual.port, cfg_port);
         sprintf(manual.baud, "%ld", cfg_baud);
         copy_field(manual.line, cfg_line, sizeof manual.line);
         strcpy(manual.emu, term_emu_names[tt.emu]);

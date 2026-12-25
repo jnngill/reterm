@@ -76,8 +76,8 @@ class Net:
     def put(self, name, text):
         open(self.dir + '/' + name, 'w', newline='\r\n').write(text)
 
-    def book(self, number, user='', password=''):
-        self.put('RETERM.FON', 'TEST|%s|1|19200|8N1|ANSI|%s|%s||\n' % (number, user, password))
+    def book(self, number, user='', password='', port='1'):
+        self.put('RETERM.FON', 'TEST|%s|%s|19200|8N1|ANSI|%s|%s||\n' % (number, port, user, password))
 
     def start(self, *args, **more):
         env = dict(dict(os.environ, RETERM_HEADLESS='1'), **more, USERPROFILE=self.dir + '/home')
@@ -306,14 +306,14 @@ def ssh_window_size_is_told(n):
     assert re.search(r'xterm 80x\d\d', n.screen()), n.screen()
 
 
-def zmodem(n, number, user):
+def zmodem(n, number, user, port='1'):
     data = random.Random(1).randbytes(300000) + bytes(range(256)) * 40 + b'\xff\r\xff\r\n\xff\xff\r' * 500
     open(n.dir + '/shared/DOWN.BIN', 'wb').write(data)
     os.makedirs(n.dir + '/DOWNLOAD', exist_ok=True)
     if user:
         login(n)
     else:
-        n.book(number)
+        n.book(number, port=port)
         n.start()
         n.dial()
         n.see('Telnet here')
@@ -459,6 +459,99 @@ def restarting_modem_is_not_taken_for_an_answer(n):
     n.see('No connection', 3)
     assert 'Connected' not in n.screen(), s
     assert any(h.startswith(b'ATDT') for h in m.heard), m.heard
+
+
+def telnet_port(n, *args):
+    """The program with the telnet port open, and its modem awake."""
+    n.start('/PORT:Telnet', '/OPEN', *args)
+    n.keys('ati<enter>')
+    n.see('RETERM telnet modem')
+    n.see('OK')
+
+
+@case
+def telnet_port_takes_modem_commands(n):
+    telnet_port(n)
+    n.see('Telnet: 19200')
+    n.keys('ats7=45s7?<enter>')
+    n.see('045')
+    n.keys('at+nonsense<enter>')
+    n.see('ERROR')
+    n.keys('atdt555-1234<enter>')
+    n.see('This port calls addresses')
+    n.see('NO CARRIER')
+    n.keys('atdt no.such.host.invalid<enter>')
+    n.see('No such address')
+    n.keys('atdt 127.0.0.1:%d<enter>' % n.telnet)
+    n.see('CONNECT 19200')
+    s = n.see('Telnet here')
+    n.keys('hi<enter>')
+    n.see('you said "hi"')
+    time.sleep(1.3)                 # the modem comes back, and the call with ATO
+    n.keys('+++')
+    time.sleep(1.5)
+    n.keys('at<enter>')
+    time.sleep(0.5)
+    assert n.screen().rstrip().count('OK') >= 3, n.screen()
+    n.keys('ato<enter>')
+    time.sleep(0.5)
+    n.keys('again<enter>')
+    n.see('you said "', 5)
+    n.keys('exit<enter>')
+    end = time.time() + 6
+    while n.screen().count('NO CARRIER') < 3 and time.time() < end:
+        time.sleep(0.1)
+    assert n.screen().count('NO CARRIER') >= 2, n.screen()
+
+
+@case
+def telnet_port_from_the_phonebook(n):
+    n.put('RETERM.FON', 'TEST|modem:127.0.0.1:%d|Telnet|19200|8N1|ANSI||||\n' % n.telnet)
+    n.start()
+    n.dial()
+    n.see('Telnet here')
+    s = n.screen()
+    assert 'CONNECT 19200' in s and 'Connected' in s, s
+    assert re.search(r'size 80x2\d', s), s
+    n.keys('<alth>')
+    n.see('NO CARRIER')
+    time.sleep(1.5)
+    n.keys('ati<enter>')            # the port is still there
+    n.see('RETERM telnet modem')
+
+
+@case
+def telnet_port_stays_after_a_direct_call(n):
+    n.put('RETERM.FON', 'TEST|127.0.0.1:%d|Telnet|19200|8N1|ANSI||||\n' % n.telnet)
+    n.start()
+    n.dial()
+    n.see('Telnet here')
+    n.keys('exit<enter>')
+    time.sleep(3)
+    n.keys('ati<enter>')
+    n.see('RETERM telnet modem')
+
+
+@case
+def telnet_port_is_chosen_and_kept(n):
+    n.start()
+    n.keys('<altp>')
+    n.see('elnet')
+    n.keys('t')
+    n.see('Telnet port open')
+    n.keys('ati<enter>')
+    n.see('RETERM telnet modem')
+    assert re.search(r'(?m)^PORT\W+256', open(n.dir + '/RETERM.CFG', encoding='latin1').read())
+    n.p.kill()
+    n.p.wait()
+    n.start()
+    n.keys('ati<enter>')
+    n.see('RETERM telnet modem')
+
+
+@case
+def telnet_port_zmodem_both_ways(n):
+    zmodem(n, 'modem:127.0.0.1:%d' % n.telnet, None, 'Telnet')
 
 
 @case

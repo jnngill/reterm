@@ -18,21 +18,21 @@
 int mail_call_number(const char *number, const char *password)
 {
     int tries, rc = -1, i;
-    static char port_text[4][8];
-    const char *ports[4];
+    static char port_text[PORT_MENU][8];
+    const char *ports[PORT_MENU];
 
     if (cf.ask_device && !ui_scripted) {
         int cur = 0;
-        for (i = 0; i < 4; i++) {
-            sprintf(port_text[i], "COM%d", COM_SLOT(i));
+        for (i = 0; i < PORT_MENU; i++) {
+            strcpy(port_text[i], port_name(PORT_AT(i)));
             ports[i] = port_text[i];
-            if (COM_SLOT(i) == cfg_port)
+            if (PORT_AT(i) == cfg_port)
                 cur = i;
         }
-        i = plain_menu("Device", ports, 4, cur);
+        i = plain_menu("Device", ports, PORT_MENU, cur);
         if (i < 0)
             return -1;
-        cfg_port = COM_SLOT(i);
+        cfg_port = PORT_AT(i);
     }
     for (tries = 0; tries < (mc.redial > 0 ? mc.redial : 1) && rc != 0; tries++) {
         if (!host_dial_number("Mail call", number))

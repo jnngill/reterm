@@ -246,6 +246,13 @@ static void dial_connected(entry_t *e)
 }
 
 #ifdef RETERM_WIN
+static void net_over(void)
+{
+    uart_close();
+    if (cfg_port == TELNET_PORT)
+        open_port();
+}
+
 /* An address instead of a phone number: no modem comes into it. */
 static int dial_net(entry_t *e)
 {
@@ -271,7 +278,7 @@ static int dial_net(entry_t *e)
         if (s < 0) {
             copy_field(dl.last, net_problem(), sizeof dl.last);
             note(dl.last);
-            uart_close();
+            net_over();
             return s == -2 ? DIAL_STOPPED : DIAL_FAILED;
         }
         if (net_asked)          /* the time somebody takes to answer does not count */
@@ -281,7 +288,7 @@ static int dial_net(entry_t *e)
             break;
         win_idle(20);
     }
-    uart_close();
+    net_over();
     strcpy(dl.last, got ? "Dial aborted" : "No answer");
     note(dl.last);
     return got ? rc : DIAL_FAILED;
@@ -330,7 +337,7 @@ static int dial_once(entry_t *e)
     int i, got, rc = DIAL_FAILED;
     char number[NUMBER_SIZE + 8];
 
-    cfg_port = atoi(e->port);
+    cfg_port = port_number(e->port);
     cfg_baud = atol(e->baud);
     copy_field(cfg_line, e->line, sizeof cfg_line);
     for (i = 0; i < EMU_COUNT; i++)
@@ -355,6 +362,7 @@ static int dial_once(entry_t *e)
 #ifdef RETERM_WIN
     if (!modem_awake())
         return DIAL_STOPPED;
+    net_terminal();
 #endif
     send_modem(cf.prefix);
     dial_began = TICKS;

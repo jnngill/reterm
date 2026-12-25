@@ -360,7 +360,7 @@ void draw_status(void)
         sprintf(dev, "%s", uart_net_name());
     else
 #endif
-    sprintf(dev, "Async Modem COM%d %s", cfg_port, cfg_line);
+    sprintf(dev, "%s %s", port_device(cfg_port), cfg_line);
     switch (left_page) {
     case SL_LIGHTS: {
         unsigned l = uart_lights();
@@ -407,7 +407,7 @@ void draw_status(void)
         strcpy(right, "Time ");
         time_text(right + 5, now.hour, now.minute, now.second);
     }
-    sprintf(buf + COLS + 60, "COM%d: %ld\xFA%s", cfg_port,
+    sprintf(buf + COLS + 60, "%s: %ld\xFA%s", port_name(cfg_port),
             cf.baud_status && online && connect_bps > 0 ? connect_bps : cfg_baud, cfg_line);
 #ifdef RETERM_WIN
     if (uart_net())
@@ -1284,6 +1284,43 @@ int parse_line(const char *s, int *bits, char *parity, int *stop)
     return 1;
 }
 
+const char *port_name(int port)
+{
+    static char s[12];
+#ifdef RETERM_WIN
+    if (port == TELNET_PORT)
+        return "Telnet";
+#endif
+    sprintf(s, "COM%d", port);
+    return s;
+}
+
+const char *port_device(int port)
+{
+    static char s[30];
+#ifdef RETERM_WIN
+    if (port == TELNET_PORT)
+        return "Telnet modem";
+#endif
+    sprintf(s, "Async Modem COM%d", port);
+    return s;
+}
+
+#ifdef RETERM_WIN
+int port_number(const char *s)
+{
+    return toupper((unsigned char)*s) == 'T' ? TELNET_PORT : atoi(s);
+}
+
+void port_put(char *out, int port)
+{
+    if (port == TELNET_PORT)
+        strcpy(out, "Telnet");
+    else
+        sprintf(out, "%d", port);
+}
+#endif
+
 int open_port(void)
 {
     int bits, stop, rc;
@@ -1302,6 +1339,9 @@ int open_port(void)
              : "No FOSSIL driver is loaded");
         return 0;
     }
+#ifdef RETERM_WIN
+    net_terminal();
+#endif
     return 1;
 }
 
@@ -1383,8 +1423,11 @@ void call_over(const char *why)
     cost_end(connected_to);
     connected_to[0] = 0;
 #ifdef RETERM_WIN
-    if (uart_net())             /* nothing stays behind, as a modem would */
+    if (uart_net()) {           /* nothing stays behind, as a modem would */
         uart_close();
+        if (cfg_port == TELNET_PORT)
+            open_port();        /* but the port that was chosen is there again */
+    }
 #endif
     carrier_seen = isi_reading = login_quit = 0;
     left_page = cf.left_off;
@@ -2293,7 +2336,7 @@ static void usage(void)
 {
     puts("RETERM [switches]\n"
 #ifdef RETERM_WIN
-         "  /PORT:n      COM port 1-255        /BAUD:n   line speed\n"
+         "  /PORT:n      COM port 1-255, or Telnet   /BAUD:n   line speed\n"
          "  /DIAL:addr   call an address, such as ssh://me@example.com\n"
 #else
          "  /PORT:n      COM port 1-4          /BAUD:n   line speed\n"
@@ -2384,7 +2427,7 @@ int host_dial_number(const char *name, const char *number)
     book_defaults(&e);
     copy_field(e.name, name, sizeof e.name);
     copy_field(e.number, number, sizeof e.number);
-    sprintf(e.port, "%d", cfg_port);
+    PORT_PUT(e.port, cfg_port);
     sprintf(e.baud, "%ld", cfg_baud);
     copy_field(e.line, cfg_line, sizeof e.line);
     strcpy(e.emu, term_emu_names[tt.emu]);
@@ -2635,7 +2678,7 @@ int main(int argc, char **argv)
             usage();
         a++;
         if (strnicmp(a, "PORT:", 5) == 0)
-            cfg_port = atoi(a + 5);
+            cfg_port = port_number(a + 5);
         else if (strnicmp(a, "BAUD:", 5) == 0)
             cfg_baud = atol(a + 5);
         else if (strnicmp(a, "LINE:", 5) == 0)
@@ -2778,18 +2821,18 @@ int main(int argc, char **argv)
     if (cf.save_tags)
         tags_keep(0);
     if (cf.ask_dev && !ui_scripted) {
-        char text[4][12];
-        const char *ports[4], *about[4];
-        for (i = j = 0; i < 4; i++) {
-            sprintf(text[i], "%d COM%d", i + 1, COM_SLOT(i));
+        char text[PORT_MENU][12];
+        const char *ports[PORT_MENU], *about[PORT_MENU];
+        for (i = j = 0; i < PORT_MENU; i++) {
+            sprintf(text[i], "%d %s", i + 1, port_name(PORT_AT(i)));
             ports[i] = text[i];
-            about[i] = uart_probe(COM_SLOT(i)) ? "Serial port" : "Not found";
-            if (COM_SLOT(i) == cfg_port)
+            about[i] = i > 3 ? "Calls addresses" : uart_probe(COM_SLOT(i)) ? "Serial port" : "Not found";
+            if (PORT_AT(i) == cfg_port)
                 j = i;
         }
-        i = pick_list(16, 8, 10, NULL, "Start device", ports, about, 4, j, -1);
+        i = pick_list(16, 8, 10, NULL, "Start device", ports, about, PORT_MENU, j, -1);
         if (i >= 0)
-            cfg_port = COM_SLOT(i);
+            cfg_port = PORT_AT(i);
         want_open = 1;
     }
     if (want_open)

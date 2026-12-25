@@ -43,7 +43,7 @@ in `C:\terminate\reference` as a local reference and are not part of RETERM.
 
 | Test | Proves | How |
 | --- | --- | --- |
-| `tests/net_suite.py` | Telnet, SSH and TCP calls, keys and host keys, Zmodem both ways, a modem that restarts, the keyboard | `python tests/net_suite.py`, with `tests/sshd` built to `build/sshd.exe` (`go build`) |
+| `tests/net_suite.py` | Telnet, SSH and TCP calls, keys and host keys, Zmodem both ways, a modem that restarts, the telnet port, the keyboard | `python tests/net_suite.py`, with `tests/sshd` built to `build/sshd.exe` (`go build`) |
 | `tests/winbox.py` | The DOS suites on the Windows program | `python tests/winbox.py tests/SUITE.py`, or `WIN=1 bash tests/runall.sh DIR` |
 | `tests/winshot.py` | A picture of the window, dot by dot | `winshot.py DIR OUT.png 1000x660 KEYS` |
 
@@ -96,6 +96,9 @@ CAPI/ISDN, Digiboard (need hardware to verify); OS2.EXE, WINDOWS.EXE (not DOS).
   not begin it, so a plain service works at the same address.
 - `ssh.c`: the SSH call on libssh2 (`libssh2/`, see the README there). `netdial.c`: what a
   phone number means, and the questions on the screen.
+- The telnet port is port 256 (`TELNET_PORT`), written `Telnet` in the phonebook. In
+  `line.c` it is a line whose thread is a small AT modem. `uart_net()` is 0 for it, so
+  dialing, scripts and carrier work as with a modem. It does not answer calls.
 - `RETERM_COM1=host:port` in the environment makes COM1 a serial port on the network.
 
 ## Memory plan

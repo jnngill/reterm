@@ -1749,7 +1749,7 @@ static void draw_waiting(const char *state)
     vstr(1, 0, "RETERM Host Mode", A_HEAD);
     vbox(1, 2, 31, 8, "Status");
     vstr(3, 3, state, A_BOX);
-    sprintf(s, "COM%d %ld %s", host_port(), host_baud(), host_line());
+    sprintf(s, "%s %ld %s", port_name(host_port()), host_baud(), host_line());
     vstr(3, 5, s, A_BOX);
     sprintf(s, "%ld users", user_count());
     vstr(3, 6, s, A_BOX);

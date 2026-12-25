@@ -60,6 +60,13 @@ and it leaves the port open between calls. In the terminal, wait for it yourself
 Add `/utf8` or `/cp437` to the end when letters or boxes come out wrong. Telnet starts
 with CP437, as boards use; SSH works it out from what arrives.
 
+**Telnet as a port.** Choose `Telnet` in `Alt-P` (press `T`), in the COM port field of a
+phonebook entry, or with `/PORT:Telnet`. It works like a COM port with a modem in it: type
+`ATDT bbs.example.com:6400` in the terminal and it answers `CONNECT` or `NO CARRIER`.
+`+++`, `ATH`, `ATO`, `ATZ` and hanging up with `Alt-H` do what they do on a modem. Port 23
+is used if you give none. It makes calls only; nobody can call it, so it is of no use to
+host mode.
+
 On the first SSH call to a host you see the fingerprint of its key and decide. It is then
 kept in `RETERM.KNW`, and a host whose key has changed is refused. To log in, RETERM takes
 the user name and password of the phonebook entry if there is a password; if not, it tries

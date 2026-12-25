@@ -72,19 +72,32 @@ extern int scr_lines;           /* 25, 30, 43 or 50; windows use the first 25 */
  * line i of a menu that has room for four. */
 #ifdef RETERM_WIN
 #define COM_MAX 255
-#define PORT_SIZE 4
+#define PORT_MAX TELNET_PORT
+#define PORT_MENU 5             /* and below them the telnet port */
+#define PORT_AT(i) ((i) < 4 ? COM_SLOT(i) : TELNET_PORT)
+#define PORT_PUT(s, p) port_put(s, p)
+#define PORT_SIZE 7
 #define BAUD_MAX 4000000L
 #define COM_SLOT(i) uart_slot(i)
 #define COM_NEXT(p) uart_next(p)
 int uart_slot(int i);
 int uart_next(int port);
+int port_number(const char *s);          /* a number, or Telnet */
+void port_put(char *out, int port);
 #else
 #define COM_MAX 4
+#define PORT_MAX 4
+#define PORT_MENU 4
+#define PORT_AT(i) COM_SLOT(i)
+#define PORT_PUT(s, p) sprintf(s, "%d", p)
 #define PORT_SIZE 2
+#define port_number atoi
 #define BAUD_MAX 115200L
 #define COM_SLOT(i) ((i) + 1)
 #define COM_NEXT(p) ((p) % 4 + 1)
 #endif
+const char *port_name(int port);        /* COM1 and so on */
+const char *port_device(int port);
 
 typedef struct {
     char name[31];

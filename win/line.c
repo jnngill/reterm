@@ -1,6 +1,8 @@
 /* The line for Windows, in place of src/uart.c: a COM port, or a telnet, SSH or plain TCP
  * connection. Threads move the bytes, so the program can be busy without losing any.
  *
+ * The telnet port is a line with a modem in it that knows AT commands and dials addresses.
+ *
  * RETERM_COM1=host:port in the environment (also COM2 and so on) makes that COM port a
  * serial port on a network, with the bytes as they are; the test suites use it too. */
 #include <winsock2.h>
@@ -40,6 +42,12 @@ typedef struct line {
     int iac_seen, iac, verb, sb_n, will, did, offered, last_cr, tx_cr;
     unsigned got;
     unsigned char sb[64];
+    /* the telnet port */
+    int modem, no_echo, quiet, digits, plus, timed_out;
+    volatile int online, ebb, hang;     /* ebb: the call is over, its last text not yet read */
+    unsigned long baud;
+    ULONGLONG typed;
+    unsigned char s_reg[32];
 } line;
 
 static line *cur;
@@ -425,18 +433,42 @@ static void telnet_out(line *l, outbuf *o, const char *p, int n)
     }
 }
 
-/* Moves bytes until either side ends it. Shared by telnet and plain TCP. */
-static void tcp_run(line *l)
+/* +++ with a second of silence around it brings the modem of the telnet port back. */
+static void watch_plus(line *l, const char *p, int n)
 {
-    outbuf *o = calloc(1, sizeof *o);
+    ULONGLONG now = GetTickCount64();
+    int i;
+    for (i = 0; i < n && p[i] == '+'; i++)
+        ;
+    if (i == n && l->plus + n <= 3 && (l->plus > 0 || now - l->typed >= 1000))
+        l->plus += n;
+    else
+        l->plus = 0;
+    l->typed = now;
+}
+
+/* Moves bytes until either side ends it, and then returns 0; 1 for +++. Shared by telnet
+ * and plain TCP. */
+static int tcp_run(line *l, outbuf *o)
+{
     char buf[8192];
     int n, busy, cols, rows;
-    if (o == NULL)
-        return;
-    binary_in = binary_out = 0;
+    ULONGLONG hung = 0;
     ln_up(l);
     while (!l->stop) {
         busy = 0;
+        if (l->modem) {
+            if (l->plus == 3 && GetTickCount64() - l->typed >= 1000) {
+                l->plus = 0;
+                return 1;
+            }
+            if (l->hang) {              /* DTR is down: what was typed goes out if it can */
+                if (hung == 0)
+                    hung = GetTickCount64();
+                if ((l->tx_n == 0 && o->n == 0) || GetTickCount64() - hung > 300)
+                    break;
+            }
+        }
         if (ln_rx_room(l) >= 2 * (int)sizeof buf) {
             n = recv(l->sock, buf, sizeof buf, 0);
             if (n > 0) {
@@ -448,7 +480,10 @@ static void tcp_run(line *l)
         }
         if (l->iac_seen && ln_resized(l, &cols, &rows) && (l->will & BIT(O_NAWS)))
             say_size(l, o);
+        l->sending = 1;
         if (o->n - o->at < 512 && (n = ln_tx(l, buf, 4096)) > 0) {
+            if (l->modem)
+                watch_plus(l, buf, n);
             memmove(o->p, o->p + o->at, o->n - o->at);
             o->n -= o->at;
             o->at = 0;
@@ -465,16 +500,36 @@ static void tcp_run(line *l)
         }
         if (o->at == o->n) {
             o->at = o->n = 0;
+            l->sending = 0;
+            SetEvent(l->idle);
             if (ln_draining(l))
                 break;
         }
         if (!busy)
-            ln_wait(l, o->n > 0, ln_rx_room(l) < 2 * (int)sizeof buf ? 5 : 1000);
+            ln_wait(l, o->n > 0, ln_rx_room(l) < 2 * (int)sizeof buf ? 5 : l->plus == 3 || l->hang ? 50 : 1000);
     }
-    free(o);
+    l->sending = 0;
+    return 0;
 }
 
 /* ---- calling ---- */
+
+/* The person has given up: the line is closed, or for the telnet port DTR is down or
+ * something was typed, as it stops a modem that dials. */
+static int given_up(line *l)
+{
+    int yes;
+    if (l->stop || !l->modem)
+        return l->stop;
+    EnterCriticalSection(&l->cs);
+    while (l->tx_n > 0 && l->tx[l->tx_head] == '\n') {
+        l->tx_head = (l->tx_head + 1) % TX_SIZE;
+        l->tx_n--;
+    }
+    yes = l->hang || l->tx_n > 0;
+    LeaveCriticalSection(&l->cs);
+    return yes;
+}
 
 static int tcp_connect(line *l)
 {
@@ -489,7 +544,7 @@ static int tcp_connect(line *l)
     snprintf(service, sizeof service, "%d", l->tcp_port);
     ln_status(l, "Looking up %s", l->host);
     rc = getaddrinfo(l->host, service, &hints, &list);
-    if (l->stop) {
+    if (given_up(l)) {
         if (rc == 0)
             freeaddrinfo(list);
         return 0;
@@ -498,7 +553,7 @@ static int tcp_connect(line *l)
         ln_status(l, "No such address: %s", l->host);
         return 0;
     }
-    for (a = list; a != NULL && !l->stop; a = a->ai_next) {
+    for (a = list; a != NULL && !given_up(l); a = a->ai_next) {
         fd_set w, e;
         ULONGLONG began = GetTickCount64();
         l->sock = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
@@ -510,7 +565,7 @@ static int tcp_connect(line *l)
             break;
         err = WSAGetLastError();
         rc = 0;
-        while (err == WSAEWOULDBLOCK && !l->stop && rc == 0 && GetTickCount64() - began < 30000) {
+        while (err == WSAEWOULDBLOCK && !given_up(l) && rc == 0 && GetTickCount64() - began < 30000) {
             struct timeval t = { 0, 100000 };
             FD_ZERO(&w);
             FD_ZERO(&e);
@@ -530,6 +585,7 @@ static int tcp_connect(line *l)
         l->sock = INVALID_SOCKET;
     }
     freeaddrinfo(list);
+    l->timed_out = err == WSAETIMEDOUT;
     if (l->sock == INVALID_SOCKET || l->stop) {
         ln_status(l, err == WSAECONNREFUSED ? "Nothing answers on port %d there" : err == WSAETIMEDOUT
                   ? "No answer on port %d" : "Port %d cannot be reached", l->tcp_port);
@@ -543,13 +599,17 @@ static int tcp_connect(line *l)
 static unsigned __stdcall net_thread(void *arg)
 {
     line *l = arg;
+    outbuf *o;
     int was_up;
     l->sock_event = WSACreateEvent();
     if (tcp_connect(l)) {
         if (l->kind == NET_SSH)
             ssh_run(l, l->sock);
-        else
-            tcp_run(l);
+        else if ((o = calloc(1, sizeof *o)) != NULL) {
+            binary_in = binary_out = 0;
+            tcp_run(l, o);
+            free(o);
+        }
     }
     was_up = l->state == LS_UP;
     if (l->sock != INVALID_SOCKET) {
@@ -602,6 +662,307 @@ int line_call(int kind, const char *host, int port, const char *user, const char
     return 1;
 }
 
+/* ---- the telnet port ----
+ * To the program it is a serial port with a modem: AT commands, CONNECT, NO CARRIER, +++,
+ * carrier and DTR. The modem dials addresses. It does not answer calls. */
+
+enum { M_OK, M_CONNECT, M_RING, M_NO_CARRIER, M_ERROR, M_NO_ANSWER = 8 };
+
+static void modem_text(line *l, const char *s)
+{
+    char b[300];
+    int n = snprintf(b, sizeof b, "\r\n%s\r\n", s);
+    ln_rx(l, b, n < (int)sizeof b ? n : (int)sizeof b - 1);
+}
+
+static void modem_says(line *l, int code)
+{
+    static const char *const words[] = { "OK", "CONNECT", "RING", "NO CARRIER", "ERROR", "", "", "", "NO ANSWER" };
+    char s[40];
+    if (l->quiet)
+        return;
+    if (l->digits) {
+        ln_rx(l, s, snprintf(s, sizeof s, "%d\r", code));
+    } else if (code == M_CONNECT) {
+        snprintf(s, sizeof s, "CONNECT %lu", l->baud);
+        modem_text(l, s);
+    } else {
+        modem_text(l, words[code]);
+    }
+}
+
+static void modem_defaults(line *l)
+{
+    l->no_echo = l->quiet = l->digits = 0;
+    memset(l->s_reg, 0, sizeof l->s_reg);
+}
+
+static void modem_drop(line *l)
+{
+    if (l->sock != INVALID_SOCKET) {
+        WSAEventSelect(l->sock, l->sock_event, 0);
+        shutdown(l->sock, SD_SEND);
+        closesocket(l->sock);
+        l->sock = INVALID_SOCKET;
+    }
+    l->online = 0;
+}
+
+/* Takes the call until it ends or +++ comes. */
+static void modem_online(line *l, outbuf *o)
+{
+    l->plus = 0;
+    l->typed = GetTickCount64();
+    l->online = 1;
+    modem_says(l, M_CONNECT);
+    if (tcp_run(l, o)) {
+        modem_says(l, M_OK);
+        return;
+    }
+    l->ebb = !l->hang;
+    modem_drop(l);
+    l->hang = 0;
+    if (!l->stop)
+        modem_says(l, M_NO_CARRIER);
+}
+
+/* What follows ATD: 1 when it is an address, else 0. */
+static int modem_address(line *l, const char *s)
+{
+    char all[200], *p = all, *end;
+    int n = 0, dots = 0, alpha = 0;
+    while (*s == ' ')
+        s++;
+    if (toupper((unsigned char)*s) == 'T' || toupper((unsigned char)*s) == 'P')
+        s++;                            /* tone or pulse */
+    for (; *s && *s != ';' && n < (int)sizeof all - 1; s++)
+        if (*s != ' ' && *s != '"')
+            all[n++] = *s;
+    all[n] = 0;
+    if (_strnicmp(p, "telnet:", 7) == 0)
+        p += 7;
+    while (*p == '/')
+        p++;
+    l->tcp_port = 23;
+    if ((end = strchr(p, '/')) != NULL)
+        *end = 0;
+    if (*p == '[' && (end = strchr(p, ']')) != NULL) {
+        *end++ = 0;
+        p++;
+        alpha = 1;
+    } else {
+        end = strchr(p, ':');
+        for (n = 0; p[n] && p + n != end; n++) {
+            alpha |= isalpha((unsigned char)p[n]) != 0;
+            dots += p[n] == '.';
+        }
+    }
+    if (end != NULL && *end == ':') {
+        l->tcp_port = atoi(end + 1);
+        *end = 0;
+    }
+    snprintf(l->host, sizeof l->host, "%s", p);
+    return *p && (alpha || dots == 3) && l->tcp_port > 0 && l->tcp_port < 65536;
+}
+
+static void modem_dial(line *l, outbuf *o, const char *s)
+{
+    char why[128];
+    if (l->online) {
+        modem_says(l, M_ERROR);
+        return;
+    }
+    if (!modem_address(l, s)) {
+        if (!l->quiet && !l->digits)
+            modem_text(l, "This port calls addresses, such as ATDT bbs.example.com:23");
+        modem_says(l, M_NO_CARRIER);
+        return;
+    }
+    l->iac_seen = l->iac = l->sb_n = l->will = l->did = l->offered = l->last_cr = 0;
+    l->got = 0;
+    l->timed_out = 0;
+    binary_in = binary_out = 0;
+    memset(o, 0, sizeof *o);
+    if (tcp_connect(l)) {
+        modem_online(l, o);
+        return;
+    }
+    modem_drop(l);
+    if (l->stop)
+        return;
+    EnterCriticalSection(&l->cs);
+    memcpy(why, l->status, sizeof why);
+    LeaveCriticalSection(&l->cs);
+    if (!given_up(l) && !l->quiet && !l->digits)
+        modem_text(l, why);
+    modem_says(l, l->timed_out && !given_up(l) ? M_NO_ANSWER : M_NO_CARRIER);
+}
+
+static void modem_command(line *l, outbuf *o, const char *p)
+{
+    char s[20], *end;
+    int c, n, had;
+    while (*p == ' ')
+        p++;
+    if (toupper((unsigned char)p[0]) != 'A' || toupper((unsigned char)p[1]) != 'T')
+        return;
+    p += 2;
+    while (*p) {
+        c = toupper((unsigned char)*p++);
+        if (c == ' ')
+            continue;
+        if (c == 'D') {
+            modem_dial(l, o, p);
+            return;
+        }
+        if (c == 'A') {
+            modem_says(l, M_NO_CARRIER);
+            return;
+        }
+        if (c == '+') {                 /* these belong to other kinds of modem */
+            modem_says(l, M_ERROR);
+            return;
+        }
+        if (strchr("&%\\*-#", c) != NULL) {
+            if (!isalpha((unsigned char)*p)) {
+                modem_says(l, M_ERROR);
+                return;
+            }
+            c = c << 8 | toupper((unsigned char)*p++);
+        } else if (!isalpha(c)) {
+            modem_says(l, M_ERROR);
+            return;
+        }
+        n = (int)strtol(p, &end, 10);
+        had = end != p && isdigit((unsigned char)*p);
+        if (had)
+            p = end;
+        else
+            n = 0;
+        switch (c) {
+        case 'E': l->no_echo = n == 0; break;
+        case 'Q': l->quiet = n != 0; break;
+        case 'V': l->digits = n == 0; break;
+        case 'H': modem_drop(l); break;
+        case 'Z':
+            modem_drop(l);
+            modem_defaults(l);
+            break;
+        case '&' << 8 | 'F': modem_defaults(l); break;
+        case 'I': modem_text(l, "RETERM telnet modem"); break;
+        case 'O':
+            if (l->online)
+                modem_online(l, o);
+            else
+                modem_says(l, M_NO_CARRIER);
+            return;
+        case 'S':
+            while (*p == ' ')
+                p++;
+            if (*p == '?') {
+                p++;
+                snprintf(s, sizeof s, "%03d", n >= 0 && n < (int)sizeof l->s_reg ? l->s_reg[n] : 0);
+                modem_text(l, s);
+            } else if (*p == '=') {
+                c = (int)strtol(p + 1, &end, 10);
+                p = end;
+                if (n >= 0 && n < (int)sizeof l->s_reg)
+                    l->s_reg[n] = (unsigned char)c;
+            }
+            break;
+        }                               /* the others change nothing here */
+    }
+    modem_says(l, M_OK);
+}
+
+static unsigned __stdcall modem_thread(void *arg)
+{
+    line *l = arg;
+    outbuf *o = calloc(1, sizeof *o);
+    char cmd[200], c;
+    int n = 0;
+    l->sock_event = WSACreateEvent();
+    while (!l->stop && o != NULL) {
+        if (l->hang) {
+            n = 0;
+            if (l->online) {
+                modem_drop(l);
+                modem_says(l, M_NO_CARRIER);
+            }
+            l->hang = 0;
+        }
+        if (ln_tx(l, &c, 1) == 0) {
+            SetEvent(l->idle);
+            WaitForSingleObject(l->wake, 200);
+            continue;
+        }
+        if (c == '\r') {
+            if (!l->no_echo)
+                ln_rx(l, &c, 1);
+            cmd[n] = 0;
+            n = 0;
+            modem_command(l, o, cmd);
+        } else if (c == 8 || c == 127) {
+            if (n > 0) {
+                n--;
+                if (!l->no_echo)
+                    ln_rx(l, "\b \b", 3);
+            }
+        } else if ((unsigned char)c >= ' ' && n < (int)sizeof cmd - 1) {
+            cmd[n++] = c;
+            if (!l->no_echo)
+                ln_rx(l, &c, 1);
+        }
+    }
+    modem_drop(l);
+    free(o);
+    l->state = LS_ENDED;
+    SetEvent(l->room);
+    SetEvent(l->idle);
+    win_wake();
+    unref(l);
+    return 0;
+}
+
+static int modem_open(unsigned long baud)
+{
+    HANDLE t;
+    line *l = new_line(NET_TELNET);
+    if (l == NULL)
+        return -2;
+    l->modem = 1;
+    l->com = TELNET_PORT;
+    l->baud = baud;
+    l->cols = 80;
+    l->rows = 24;
+    strcpy(l->term, "ansi");
+    l->state = LS_UP;
+    l->refs++;
+    t = (HANDLE)_beginthreadex(NULL, 0, modem_thread, l, 0, NULL);
+    if (t == NULL) {
+        unref(l);
+        unref(l);
+        return -2;
+    }
+    CloseHandle(t);
+    text_mode = TEXT_CP437;
+    stuck = 0;
+    lost = 0;
+    cur = l;
+    return 0;
+}
+
+void line_terminal(const char *term, int cols, int rows)
+{
+    if (cur == NULL || !cur->modem)
+        return;
+    EnterCriticalSection(&cur->cs);
+    snprintf(cur->term, sizeof cur->term, "%s", term);
+    cur->cols = cols;
+    cur->rows = rows;
+    LeaveCriticalSection(&cur->cs);
+}
+
 /* ---- COM ports ---- */
 
 static void com_name(int port, WCHAR *out) { wsprintfW(out, L"\\\\.\\COM%d", port); }
@@ -630,7 +991,7 @@ static int com_there(int port)
 int uart_probe(int port)
 {
     char host[128];
-    return com_mapped(port, host, sizeof host) || com_there(port);
+    return port == TELNET_PORT || com_mapped(port, host, sizeof host) || com_there(port);
 }
 
 /* The ports there are, lowest first, made up to four with those that are not there. */
@@ -664,12 +1025,13 @@ int uart_slot(int i)
     return p[i < n ? i : n - 1];
 }
 
+/* After the last one comes the telnet port. */
 int uart_next(int port)
 {
     int p[256], i, n = port_list(p, 256);
     for (i = 0; i < n; i++)
         if (p[i] == port)
-            return p[(i + 1) % n];
+            return i + 1 < n ? p[i + 1] : TELNET_PORT;
     return p[0];
 }
 
@@ -774,6 +1136,10 @@ static int com_setup(line *l, unsigned long baud, int bits, char parity, int sto
 int uart_keep(int port, unsigned long baud, int databits, char parity, int stopbits)
 {
     DCB d;
+    if (cur != NULL && cur->modem && port == TELNET_PORT) {
+        cur->baud = baud;
+        return cur->state == LS_UP;
+    }
     if (cur == NULL || cur->com != port || cur->state != LS_UP || cur->port == INVALID_HANDLE_VALUE)
         return 0;
     memset(&d, 0, sizeof d);
@@ -805,9 +1171,11 @@ int uart_open(int port, unsigned long baud, int databits, char parity, int stopb
     line *l;
     HANDLE a, b;
 
-    if (cur != NULL || port < 1 || port > 255 || baud == 0)
+    if (cur != NULL || port < 1 || port > TELNET_PORT || baud == 0)
         return -1;
     dtr_up = GetTickCount64();
+    if (port == TELNET_PORT)
+        return modem_open(baud);
     if (com_mapped(port, host, sizeof host)) {
         char why[128];
         int s;
@@ -946,6 +1314,8 @@ int uart_getc(void)
         l->rx_head = (l->rx_head + 1) % RX_SIZE;
         l->rx_n--;
     }
+    if (l->rx_n == 0 && !l->online)
+        l->ebb = 0;
     LeaveCriticalSection(&l->cs);
     if (c >= 0) {
         moved |= UL_RD;
@@ -994,6 +1364,8 @@ int uart_carrier(void)
         return 0;
     if (cur->port != INVALID_HANDLE_VALUE)
         return cur->state == LS_UP && GetCommModemStatus(cur->port, &m) && (m & MS_RLSD_ON);
+    if (cur->modem)
+        return cur->online || (cur->ebb && cur->rx_n > 0);
     return cur->state == LS_UP || cur->rx_n > 0;        /* first show what it said last */
 }
 
@@ -1006,6 +1378,8 @@ unsigned uart_lights(void)
     if (cur == NULL)
         return 0;
     moved = 0;
+    if (cur->modem)
+        return v | UL_CTS | UL_DSR | (cur->online ? UL_CD : 0) | (dtr ? UL_DTR : 0) | (rts ? UL_RTS : 0);
     if (cur->port == INVALID_HANDLE_VALUE)
         return v | (uart_carrier() ? UL_CD | UL_CTS | UL_DSR : 0) | UL_DTR | UL_RTS;
     GetCommModemStatus(cur->port, &m);
@@ -1023,6 +1397,9 @@ void uart_dtr(int on)
         return;
     if (cur->port != INVALID_HANDLE_VALUE) {
         EscapeCommFunction(cur->port, on ? SETDTR : CLRDTR);
+    } else if (!on && cur->modem) {
+        cur->hang = 1;
+        SetEvent(cur->wake);
     } else if (!on && cur->com == 0) {
         cur->drain = 1;
         SetEvent(cur->wake);

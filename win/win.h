@@ -26,6 +26,7 @@ enum { TEXT_AUTO, TEXT_UTF8, TEXT_CP437 };
 /* netdial.c */
 int  net_address(const char *number);   /* 1 for an address, 0 for a phone number */
 int  net_begin(const char *number, const char *user, const char *pass, int emu);
+void net_terminal(void);                /* tells the telnet port about the terminal */
 int  net_step(void);                    /* 1 connected, 0 not yet, -1 failed, -2 given up */
 const char *net_problem(void);
 extern int net_asked;
