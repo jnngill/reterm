@@ -234,6 +234,20 @@ def dial_cancel_string_is_sent(b):
     ok(b.got.endswith(b'STOP\r'), b.got)
 
 
+def network_name_is_no_answer(b):
+    b.put('RETERM.FON', BOOK)
+    b.put('RETERM.CFG', 'PORT=1\n')
+    s = b.run(['<altd>', 'd', '', '', '', '', ''], modem({b'111': b'\r\nCONNECTED TO home (10.0.0.2)\r\n'}))
+    ok(b'ATDT111\r' in b.got and 'CONNECTED TO home' in s[-1] and 'Aborting in' in s[-1], s[-1])
+
+
+def no_answer_ends_the_call(b):
+    b.put('RETERM.FON', BOOK)
+    b.put('RETERM.CFG', 'PORT=1\n')
+    s = b.run(['<altd>', 'd', '', '', '', '', ''], modem({b'111': b'\r\nNO ANSWER\r\n'}))
+    ok('No connection' in s[-1] and 'Waiting' in s[-1], s[-1])
+
+
 def own_strings_are_used_for_dialing(b):
     b.put('RETERM.FON', BOOK)
     b.put('RETERM.CFG', 'PORT=1\nINIT=AT&F^M\nPREFIX=ATDP\nSUFFIX=;^M\nCONNECT=GOTCHA\n')

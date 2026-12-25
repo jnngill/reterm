@@ -555,6 +555,15 @@ def telnet_port_zmodem_both_ways(n):
 
 
 @case
+def network_name_while_dialing_is_no_answer(n):
+    modem_call(n, b'CONNECTED TO home (10.0.0.2)')
+    n.see('ATDT', 20)
+    n.see('CONNECTED TO home')
+    time.sleep(3)
+    assert 'Aborting in' in n.screen(), n.screen()
+
+
+@case
 def raw_tcp_is_not_changed(n):
     srv = socket.socket()
     srv.bind(('127.0.0.1', 0))

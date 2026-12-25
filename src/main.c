@@ -538,7 +538,7 @@ void connect_noted(void)
     }
 }
 
-/* 1 when the modem says that a call is through. CONNECT alone waits for the next
+/* 1 when the modem says that a call is through. CONNECT and CONNECTE wait for the next
  * character: a modem on Wi-Fi says CONNECTED TO and its network when it starts. */
 static int connect_seen(void)
 {
@@ -547,7 +547,8 @@ static int connect_seen(void)
         return 0;
     if (strstr(cf.connect, "CONNECTED") != NULL)
         return 1;
-    return strstr(match_tail, "CONNECTED") == NULL && strcmp(end - 7, "CONNECT") != 0;
+    return strstr(match_tail, "CONNECTED") == NULL && strcmp(end - 7, "CONNECT") != 0
+        && strcmp(end - 8, "CONNECTE") != 0;
 }
 
 static void modem_track(int c)
