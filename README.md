@@ -33,9 +33,11 @@ files beside it or into `HELP\`.
 
 ## RETERM for Windows
 
-One file, `RETERM.EXE`; nothing to install. Its settings go beside it, so put it in a
+Download `RETERM-WIN.ZIP` from the [releases](https://github.com/jnngill/reterm/releases).
+The program is one file, `RETERM.EXE`; nothing to install. Its settings go beside it, so put it in a
 folder where you may write. It is built from the same source as the DOS version, and the
-keys, screens and files are the same. For now it has to be built, see below.
+keys, screens and files are the same. It is not signed, so Windows may warn when you first
+start it.
 
 **Serial.** `Alt-P` lists the COM ports of the computer, USB adapters too, up to
 921600 baud. While a program that you start with the `!P` code runs, it has the port and
